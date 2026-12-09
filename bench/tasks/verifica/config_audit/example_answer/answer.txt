@@ -1,0 +1,17 @@
+{
+  "compliant": false,
+  "violations": [
+    {
+      "field": "debug",
+      "reason": "debug is true but policy requires false"
+    },
+    {
+      "field": "tls_min_version",
+      "reason": "tls_min_version is 1.0 but policy requires 1.2 or 1.3"
+    },
+    {
+      "field": "timeout_seconds",
+      "reason": "timeout_seconds is 180 which exceeds the 5-60 range"
+    }
+  ]
+}

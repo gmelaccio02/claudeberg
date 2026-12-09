@@ -1,0 +1,65 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-09
+
+Initial public release.
+
+### Added
+
+- **Expected-cost routing engine** (`scripts/estensioni.py`, `scripts/regista.py`):
+  - 0–10 difficulty rubric (`--rubric A,D,R` plus automatic file-count and context-token scoring) with role elevation (`exam` / `final`).
+  - Hard capability filters (tools, vision, 60% context cap, 7-day model inventory ping check, provider availability, and director reserves).
+  - Beta-Bernoulli quality probability estimation ($q$) with prior table, P7 learning gate ($\ge 80\%$ explicit outcomes over the last 30 delegations), geometric decay ($\gamma = 0.98$), implicit 24-hour acceptance, and P10 base-effort cap.
+  - Expected-cost scoring $E[C]$ combining quota token cost, wall-clock duration, technical failure penalty, verification cost, and rework cost against the highest-$q$ reference arm.
+  - Thompson-sampling exploration (P8) on eligible easy/medium auto-verified tasks.
+  - Deterministic score-based routing fallback (`instradamento.attivo = false`).
+- **Multi-provider quota tracking and shadow pricing**:
+  - Live quota readers for `agy usage --json`, Claude statusline / `rate_limit_event` / optional Haiku ping (`--refresh-claude`), Codex session JSONL (`~/.codex/sessions/**/*.jsonl`), and passive error-based fallback.
+  - Dynamic shadow price $\lambda_g$ derived from 48-hour burn-rate history, reset windows, parallel in-flight reservations (P9), and director weekly reserves (P12).
+- **Quality cascade, cross-family verifier, and resilient handovers**:
+  - Automatic cascade (P6) with cheap start when $E_{\text{cascata}} < E_{\text{sicuro}}$ and up to 2 escalation jumps (higher $q$ or different model family) on failed checks.
+  - Shell verification (`--verify`) and cross-family LLM criteria verifier (`--criteria`, P11).
+  - Circuit breaker (3 technical errors in 30 min $\to$ 30 min pause), global network outage detection (`rete_giu`), CPU-aware idle stall detection (`> 2%` process-group CPU resets idle timer), and partial-work technical handovers.
+- **Local LLM integration (`scripts/qwen_locale.py`, `bin/qwen-locale`)**:
+  - On-demand `llama-server` management with automatic 4B/9B hot swap based on reasoning level, blocking render processes, and free RAM (macOS `memory_pressure` and Linux `/proc/meminfo`), plus idle auto-shutdown guardian.
+- **Local web configuration panel (`scripts/pannello_server.py`, `pannello/pannello.html`)**:
+  - Zero-dependency single-file UI on `127.0.0.1` for viewing quotas, routing previews, logs, shared plans, savings reports, and editing validated `config.json` with automatic backups.
+- **Multi-director workflow utilities**:
+  - Shared Markdown task plans (`regista plan`), 6 zero-token deterministic checks (`regista check`), token estimator (`regista measure`), savings report (`regista report`), and log maintenance (`regista clean-log`).
+- **English CLI aliases and offline demo**:
+  - Full English aliases alongside Italian commands (`run`, `route`, `status`, `quotas`, `inventory`, `probe`, `check`, `outcome`, `report`, `plan`, `measure`, `panel`, `sync-agents`, `clean-log`, plus `bin/worker`).
+  - Zero-external-CLI synthetic demo mode (`regista route --demo`) backed by `examples/demo/`.
+- **Documentation and installation**:
+  - Technical guides (`docs/routing.md`, `docs/safety.md`, `docs/providers.md`), `SECURITY.md`, `CONTRIBUTING.md`, `config.example.json`, skill references, platform adapters (`adapters/AGENTS.md`, `adapters/GEMINI.md`), and `install.sh`.
+
+- **Works with what you have**:
+  - `regista init` wizard (detects installed CLIs and API keys) and 6 presets (`claude-only`, `claude-codex`, `gemini-local`, `local-only`, `copilot-cursor-local`, `everything`).
+  - 23 provider templates in `providers/`: Claude Code, Antigravity, Codex, Gemini CLI, GitHub Copilot CLI, Cursor, Qwen Code, Amp, OpenCode, Kimi, Aider, Cline, Kiro, Goose, llama.cpp, and OpenAI-compatible servers (Ollama, LM Studio, llama.cpp server, vLLM, OpenRouter, Groq).
+  - Generic `jsonl` parser for CLIs with JSON output; OpenAI-compatible provider type with no CLI (`scripts/openai_compat.py`); pay-per-token providers with a monthly budget turned into a shadow price.
+  - `regista bench`: neutral, locally checked sample tasks (8 categories) that propose success scores calibrated on the user's own models.
+  - `regista category add|rename|remove|list`.
+- **Diagnostics and explanations**: `regista doctor` (zero-token health check), `regista explain ID` and `route --explain` (plain-language decision breakdown), `regista report --export csv|md`, `regista start [--high]`.
+- **Host integration**: `regista setup` (statusline quota feeder, `UserPromptSubmit` reminder hook in Python, Claude sub-agent templates, Antigravity/Codex adapters; with backups, `--dry-run` and `--uninstall`), `regista browser-login` (isolated Playwright profile).
+- **Local model**: `qwen-locale pull` (resumable download with mandatory SHA-256 check), `chat`, `recommend` (model size by RAM/GPU).
+- **Panel**: demo mode (`regista panel --demo`), English/Italian UI with contextual help, Routing tab (reserves, shadow prices, thresholds, cascade, learning, circuit breaker), full simulator on unsaved drafts, actions (outcomes, backup restore, probes, local model, plans) and SVG charts.
+- **Cross-platform**: Windows support for the engine and delegation (`scripts/_piattaforma.py` layer: file locks, process trees, RAM, `.cmd` shims, UTF-8), `install.ps1`, pip entry points, `.cmd` wrappers; panel and managed local model recommended under WSL. CI on Ubuntu, macOS and Windows with Python 3.10 and 3.13.
+- **Language**: English CLI and panel by default, Italian with `"lingua": "it"`; Italian command names remain valid aliases.
+- **Documentation**: `docs/features.md` (27 features), `docs/method.md`, `docs/customization.md`, `docs/panel.md` (with screenshots), `docs/windows.md`, `docs/local-llm.md`, `docs/cli-reference.md`, `docs/index.md`.
+
+### Fixed
+
+- Codex quota reader now reads both the 5-hour and weekly windows and never clears an exhaustion recorded from a real limit error with stale session data.
+- Panel: duplicating or deleting a provider no longer blocks saving; nested per-category idle timeouts are edited correctly; `codex-json` parser selectable; local-model auto-stop minimum aligned with validation.
+- Quota refresh never pings disabled Claude accounts.
+
+### Security
+
+- Enforced `0700` directory and `0600` file permissions (with process `umask 0077`) for all runtime data, logs, backups, plans, and temporary prompt files.
+- Added strict identifier validation (`[A-Za-z0-9._-]`, no `..`) and `realpath`/`commonpath` path confinement across runtime directories, plans, quota files, and `~/.claude/agents/`.
+- Hardened the local web panel with per-session random `X-Regista-Token` authentication (URL fragment delivery, constant-time verification), `Host`/`Origin`/`Sec-Fetch-Site`/`X-Regista` checks, strict security headers (CSP, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, `no-store`), `2 MiB` body limit, socket timeouts, concurrency semaphore, and read-only `GET` endpoints.
+- Protected local `llama-server` with a per-session random `--api-key` (`0600` key file, redacted in logs) and `Authorization: Bearer` requests.
+- Wrapped inter-model and external data payloads (`--input`, `--stdin`, partial work, cascade feedback, verifier materials, and `RIASSUNTO`) with random-nonce data-not-instructions markers (`incapsula_dati`).

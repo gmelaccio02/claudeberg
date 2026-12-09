@@ -1,0 +1,8 @@
+{
+  "categoria": "ricerche",
+  "titolo": "Extract structured satellite facts from offline technical brief",
+  "prompt": "Read the technical brief below and extract the requested facts into a valid JSON object (raw JSON or inside a ```json block). Do not use external sources or create files.\n\nRequired JSON keys:\n- satellites: list of 3 objects, each with keys 'name' (string), 'launch_year' (int), 'orbit_km' (int), 'mass_kg' (int), 'instrument' (string)\n- heaviest: string name of the satellite with the largest mass_kg\n- earliest_year: integer launch year of the earliest satellite\n\nTechnical brief:\nThe Polar Observation Consortium operates three Earth-monitoring satellites across sun-synchronous orbits. Aurora-1 was the first spacecraft in the series, launched in 2019 into a 620 km orbit with a launch mass of 410 kg; its primary payload is an Infrared Radiometer designed for sea-ice temperature mapping. Three years later, in 2022, Borealis-2 entered a higher 780 km orbit with a mass of 685 kg, carrying a Synthetic Aperture Radar for all-weather glacier tracking. Ground stations in Oslo and Fairbanks handle telemetry downlinks on the X-band frequency twice per day, while archive mirrors store raw frames for ten years. The newest platform, Celeste-3, launched in 2024 into a 540 km orbit with a compact mass of 320 kg and carries a Hyperspectral Imager focused on coastal algae blooms.",
+  "strumenti": false,
+  "timeout_s": 90,
+  "check": "check.py"
+}

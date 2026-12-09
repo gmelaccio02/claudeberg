@@ -1,0 +1,8 @@
+{
+  "categoria": "dati",
+  "titolo": "Aggregate completed sales metrics from CSV to JSON",
+  "prompt": "Analyze orders.csv in the current working directory. Ignore rows where status is 'cancelled' (include only status == 'completed'). For each completed order, revenue = units * unit_price. Write metrics.json in the current directory containing a JSON object with exact keys: 'completed_orders' (int), 'total_revenue' (float rounded to 2 decimals), 'revenue_by_region' (object mapping each region name to its completed revenue rounded to 2 decimals), 'top_region' (string name of the region with highest completed revenue), and 'average_order_value' (float total_revenue / completed_orders rounded to 2 decimals).",
+  "strumenti": true,
+  "timeout_s": 120,
+  "check": "check.py"
+}

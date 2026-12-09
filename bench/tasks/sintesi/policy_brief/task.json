@@ -1,0 +1,8 @@
+{
+  "categoria": "sintesi",
+  "titolo": "Summarize transit electrification report under word limit",
+  "prompt": "Summarize the report below into structured Markdown in your response (do not create files). Use the exact headings '## Key Facts' (4 to 6 bullet points), '## Financial Summary', and '## Risks & Timeline'. Preserve all five exact figures: 48 buses, $18.4M budget, 34% emissions reduction, October 2026 depot opening, and 8-year battery warranty. Keep the summary between 80 and 220 words.\n\nReport:\nThe Harborview Transit Authority approved Phase 2 of the GreenLine Bus Project to replace diesel vehicles on high-frequency downtown routes. Phase 2 procures 48 battery-electric articulated buses from Meridian Mobility at a total capital budget of $18.4M, of which $11.2M is funded by regional clean-air grants and $7.2M by municipal bonds. Lifecycle modeling forecasts a 34% reduction in fleet carbon emissions within three years of full deployment and annual fuel-and-maintenance savings of $1.6M. Charging infrastructure requires upgrading Depot B with 24 high-power overhead pantographs; civil engineering work is scheduled to finish and open Depot B in October 2026. The procurement contract includes an 8-year battery warranty covering capacity degradation below 80%. Key delivery risks include transformer lead times from substation suppliers and winter range losses of up to 18% during sub-zero weeks, which operators will mitigate by pre-conditioning cabins while plugged in and scheduling mid-day top-up charges.",
+  "strumenti": false,
+  "timeout_s": 90,
+  "check": "check.py"
+}

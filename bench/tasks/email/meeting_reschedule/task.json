@@ -1,0 +1,8 @@
+{
+  "categoria": "email",
+  "titolo": "Draft concise internal meeting reschedule request",
+  "prompt": "Write a concise internal email in English (do not create files) to your team lead Morgan requesting to reschedule the Q3 Architecture Review from Tuesday 10:00 to either Wednesday 14:00 or Thursday 11:00 because of a conflicting client onboarding call. Ask Morgan to confirm the preferred slot by Monday 17:00. Include a 'Subject:' line, greeting, and sign-off. Keep the email between 45 and 140 words.",
+  "strumenti": false,
+  "timeout_s": 90,
+  "check": "check.py"
+}

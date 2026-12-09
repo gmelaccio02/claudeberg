@@ -1,0 +1,166 @@
+{
+  "_id": "gemini-cli",
+  "_config_id": "gemini-cli",
+  "_descrizione": "Google Gemini CLI (@google/gemini-cli) in headless -p mode with stream-json output.",
+  "_piano": "Google account free tier / Google AI Pro / Gemini API key",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "gemini"
+    ]
+  },
+  "_base_lambda": 1,
+  "_fonti": [
+    "https://geminicli.com/docs/cli/headless.md",
+    "https://geminicli.com/docs/cli/cli-reference",
+    "https://geminicli.com/docs/reference/commands",
+    "https://github.com/google-gemini/gemini-cli",
+    "https://github.com/google-gemini/gemini-cli/issues/30254"
+  ],
+  "etichetta": "Google Gemini CLI (gemini)",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "gemini",
+    "-p",
+    "{prompt}",
+    "-m",
+    "{modello}",
+    "--output-format",
+    "stream-json",
+    "--yolo"
+  ],
+  "env": {},
+  "parser": "jsonl",
+  "jsonl": {
+    "testo": [
+      "content",
+      "response",
+      "result",
+      "text"
+    ],
+    "filtro_tipo": {
+      "campo": "type",
+      "valori": [
+        "message",
+        "result"
+      ]
+    },
+    "uso_input": "stats.input_tokens",
+    "uso_output": "stats.output_tokens",
+    "errore": "error.message",
+    "json_unico": false
+  },
+  "modelli": {
+    "basso": "gemini-2.5-flash",
+    "medio": "gemini-2.5-pro",
+    "alto": "gemini-2.5-pro",
+    "massimo": "gemini-2.5-pro"
+  },
+  "livello_predefinito": "medio",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "errori"
+  },
+  "pattern_quota": "RESOURCE_EXHAUSTED|quota (exceeded|exhausted)|rate.?limit|429|limit (reached|exceeded)",
+  "pattern_login": "not logged in|unauthenticated|authentication required|invalid api key|401",
+  "usa_per": "General coding, research, and long-context tasks using Google Gemini CLI.",
+  "nota": "Includes --yolo for unattended auto-approval (user-configurable; check 'gemini --help' for scoped approval flags and current model names, as exact --yolo/-m syntax was not listed in the summary source). Headless stream-json emits per-run stats only; no headless account-quota command exists yet (google-gemini/gemini-cli#30254), so quota uses error detection. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "gemini-cli-flash",
+      "fornitore": "gemini-cli",
+      "modello": "gemini-2.5-flash",
+      "costo": 1,
+      "effort": {
+        "facile": "low",
+        "media": "medium"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 2,
+        "3d": 2,
+        "ricerche": 3,
+        "dati": 3,
+        "email": 3,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 3,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — verify model ID and calibrate with 'regista bench'."
+    },
+    {
+      "id": "gemini-cli-pro",
+      "fornitore": "gemini-cli",
+      "modello": "gemini-2.5-pro",
+      "costo": 2,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 3,
+        "codice": 3,
+        "remotion": 3,
+        "3d": 3,
+        "ricerche": 3,
+        "dati": 3,
+        "email": 3,
+        "esami": 3,
+        "serie": 2,
+        "verifica": 3,
+        "visione": 3,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — verify model ID and calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "gemini-cli-flash",
+      "effort": [
+        "low",
+        "medium"
+      ]
+    },
+    {
+      "id": "gemini-cli-pro",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "gemini-cli-flash": {
+      "famiglia": "gemini",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 1000,
+      "peso": 0.5,
+      "velocita": 140
+    },
+    "gemini-cli-pro": {
+      "famiglia": "gemini",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 1000,
+      "peso": 1.0,
+      "velocita": 90
+    }
+  }
+}

@@ -1,0 +1,11 @@
+order_id,region,category,units,unit_price,status
+ORD-1,North,Hardware,2,50.00,completed
+ORD-2,North,Software,1,150.00,completed
+ORD-3,North,Hardware,3,40.00,cancelled
+ORD-4,South,Hardware,4,25.00,completed
+ORD-5,South,Services,2,120.00,completed
+ORD-6,South,Software,1,80.00,completed
+ORD-7,West,Hardware,5,30.00,completed
+ORD-8,West,Services,1,200.00,cancelled
+ORD-9,West,Software,2,95.50,completed
+ORD-10,North,Services,1,75.00,completed

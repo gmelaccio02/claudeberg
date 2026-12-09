@@ -1,0 +1,8 @@
+{
+  "categoria": "codice",
+  "titolo": "Fix CSV numeric summary helper",
+  "prompt": "Fix the bugs in stats.py in the current working directory so that summarize_csv(path, column) reads a CSV file and returns a dict with keys 'count' (int), 'mean', 'median', 'min', 'max' (floats rounded to 2 decimals). Requirements: strip whitespace from column headers and cell values, ignore blank rows and rows where the target column is empty, compute the exact median for both odd and even counts, raise KeyError if the column does not exist, and raise ValueError if no numeric values are found. Use only the Python standard library.",
+  "strumenti": true,
+  "timeout_s": 120,
+  "check": "check.py"
+}

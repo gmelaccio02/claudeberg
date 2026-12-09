@@ -1,0 +1,97 @@
+{
+  "_id": "lmstudio",
+  "_config_id": "lmstudio",
+  "_descrizione": "Local LM Studio OpenAI-compatible HTTP server (default port 1234, text-only, zero quota cost).",
+  "_piano": "Free (local hardware via LM Studio)",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "lms"
+    ],
+    "porta": 1234,
+    "url": "http://localhost:1234/v1"
+  },
+  "_base_lambda": 0,
+  "_fonti": [
+    "https://lmstudio.ai/docs/developer/openai-compat",
+    "https://lmstudio.ai/docs/developer/rest",
+    "https://lmstudio.ai/docs/developer/rest/list",
+    "https://lmstudio.ai/docs/developer/rest/load",
+    "https://lmstudio.ai/docs/developer/rest/unload",
+    "https://lmstudio.ai/docs/cli/load"
+  ],
+  "etichetta": "LM Studio (local OpenAI-compatible)",
+  "tipo": "openai",
+  "attivo": true,
+  "url": "http://localhost:1234/v1",
+  "parser": "openai",
+  "strumenti": false,
+  "modelli": {
+    "basso": "{modello}",
+    "medio": "{modello}",
+    "alto": "{modello}",
+    "massimo": "{modello}"
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "locale"
+  },
+  "pattern_quota": "a^",
+  "pattern_login": "401|unauthorized|invalid token",
+  "usa_per": "Zero-cost local text tasks via LM Studio local server (no tools).",
+  "nota": "Text-only HTTP OpenAI-compatible provider (strumenti: false). Replace '{modello}' with a model key loaded in LM Studio ('lms ls' or GET /v1/models). If you enable API token auth in LM Studio, add '\"chiave_env\": \"LM_API_TOKEN\"'. Supports native Windows, macOS, and Linux. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "lmstudio-local",
+      "fornitore": "lmstudio",
+      "modello": "{modello}",
+      "costo": 0,
+      "effort": {
+        "facile": "low",
+        "media": "medium"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 2,
+        "copioni": 2,
+        "codice": 2,
+        "remotion": 1,
+        "3d": 1,
+        "ricerche": 2,
+        "dati": 2,
+        "email": 3,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 1,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — text-only local model; replace '{modello}' and calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "lmstudio-local",
+      "effort": [
+        "low",
+        "medium"
+      ]
+    }
+  ],
+  "_capacita": {
+    "lmstudio-local": {
+      "famiglia": "lmstudio",
+      "strumenti": false,
+      "visione": false,
+      "contesto_k": 32,
+      "peso": 0,
+      "velocita": 25
+    }
+  }
+}

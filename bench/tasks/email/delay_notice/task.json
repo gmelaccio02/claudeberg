@@ -1,0 +1,8 @@
+{
+  "categoria": "email",
+  "titolo": "Draft polite customer shipment delay notice",
+  "prompt": "Write a polite, professional customer service email in English (do not create files) informing the customer that order #ORD-8841, originally scheduled for May 10, is delayed by 4 business days to May 14 due to a warehouse inventory audit. Offer a 15% discount code SORRY15 for their next order and invite them to reply or contact support@example.com with questions. Include a 'Subject:' line, a greeting, the body, and a polite sign-off. Keep the email between 70 and 200 words.",
+  "strumenti": false,
+  "timeout_s": 90,
+  "check": "check.py"
+}

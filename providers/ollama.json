@@ -1,0 +1,140 @@
+{
+  "_id": "ollama",
+  "_config_id": "ollama",
+  "_descrizione": "Local Ollama OpenAI-compatible HTTP server (default port 11434, text-only, zero quota cost).",
+  "_piano": "Free (local hardware via Ollama)",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "ollama"
+    ],
+    "porta": 11434,
+    "url": "http://localhost:11434/v1"
+  },
+  "_base_lambda": 0,
+  "_fonti": [
+    "https://docs.ollama.com/api/openai-compatibility",
+    "https://docs.ollama.com/api/tags",
+    "https://docs.ollama.com/api/generate",
+    "https://docs.ollama.com/faq",
+    "https://docs.ollama.com/windows"
+  ],
+  "etichetta": "Ollama (local OpenAI-compatible)",
+  "tipo": "openai",
+  "attivo": true,
+  "url": "http://localhost:11434/v1",
+  "parser": "openai",
+  "strumenti": false,
+  "modelli": {
+    "basso": "qwen2.5:7b",
+    "medio": "qwen2.5-coder:14b",
+    "alto": "qwen2.5-coder:32b",
+    "massimo": "qwen2.5-coder:32b"
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "locale"
+  },
+  "pattern_quota": "a^",
+  "pattern_login": "a^",
+  "usa_per": "Zero-cost local text tasks: classification, extraction, summaries, drafts, and --criteria checks (no tools).",
+  "nota": "Text-only HTTP OpenAI-compatible provider (strumenti: false). Authentication is ignored locally. Replace model names with those installed on your machine ('ollama list' / GET /v1/models). Supports native Windows (CUDA, ROCm, Vulkan), macOS, and Linux. Unload on demand with 'ollama stop <model>' or keep_alive: 0. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "ollama-small",
+      "fornitore": "ollama",
+      "modello": "qwen2.5:7b",
+      "costo": 0,
+      "effort": {
+        "facile": "low",
+        "media": "medium"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 2,
+        "copioni": 2,
+        "codice": 2,
+        "remotion": 1,
+        "3d": 1,
+        "ricerche": 2,
+        "dati": 2,
+        "email": 3,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 1,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — text-only local small model; calibrate with 'regista bench'."
+    },
+    {
+      "id": "ollama-large",
+      "fornitore": "ollama",
+      "modello": "qwen2.5-coder:14b",
+      "costo": 0,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 1,
+        "3d": 1,
+        "ricerche": 2,
+        "dati": 3,
+        "email": 3,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 1,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — text-only local medium/large model; calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "ollama-small",
+      "effort": [
+        "low",
+        "medium"
+      ]
+    },
+    {
+      "id": "ollama-large",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "ollama-small": {
+      "famiglia": "ollama",
+      "strumenti": false,
+      "visione": false,
+      "contesto_k": 32,
+      "peso": 0,
+      "velocita": 35
+    },
+    "ollama-large": {
+      "famiglia": "ollama",
+      "strumenti": false,
+      "visione": false,
+      "contesto_k": 32,
+      "peso": 0,
+      "velocita": 20
+    }
+  }
+}

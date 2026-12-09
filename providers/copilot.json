@@ -1,0 +1,125 @@
+{
+  "_id": "copilot",
+  "_config_id": "copilot",
+  "_descrizione": "GitHub Copilot CLI in programmatic non-interactive mode with JSONL output.",
+  "_piano": "GitHub Copilot Free / Pro / Pro+ / Business / Enterprise",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "copilot"
+    ]
+  },
+  "_base_lambda": 1.5,
+  "_fonti": [
+    "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference",
+    "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference",
+    "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference",
+    "https://docs.github.com/copilot/github-copilot-in-the-cli/installing-github-copilot-in-the-cli"
+  ],
+  "etichetta": "GitHub Copilot CLI",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "copilot",
+    "-p",
+    "{prompt}",
+    "--model",
+    "{modello}",
+    "--output-format",
+    "json",
+    "--allow-all-tools"
+  ],
+  "env": {},
+  "parser": "jsonl",
+  "jsonl": {
+    "testo": [
+      "result.text",
+      "result",
+      "message.content",
+      "content",
+      "text"
+    ],
+    "filtro_tipo": {
+      "campo": "type",
+      "valori": [
+        "result",
+        "assistant.message",
+        "message"
+      ]
+    },
+    "uso_input": "result.usage.inputTokens",
+    "uso_output": "result.usage.outputTokens",
+    "errore": "error.message",
+    "json_unico": false
+  },
+  "modelli": {
+    "basso": "{modello}",
+    "medio": "{modello}",
+    "alto": "{modello}",
+    "massimo": "{modello}"
+  },
+  "livello_predefinito": "medio",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "errori"
+  },
+  "pattern_quota": "rate.?limit|quota|premium requests|limit (reached|exceeded)|429",
+  "pattern_login": "not logged in|unauthenticated|authentication required|401|gh auth",
+  "usa_per": "Coding and repository tasks under a GitHub Copilot subscription.",
+  "nota": "Includes --allow-all-tools for unattended execution (user-configurable; check 'copilot --help' as exact auto-approve/model flags and JSONL field paths are unverified across CLI builds). Replace '{modello}' with model IDs available on your Copilot plan. No headless quota subcommand is documented (TUI '/usage' only); quota is detected from errors. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "copilot-default",
+      "fornitore": "copilot",
+      "modello": "{modello}",
+      "costo": 2,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 2,
+        "3d": 2,
+        "ricerche": 2,
+        "dati": 3,
+        "email": 3,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 2,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — replace '{modello}' and calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "copilot-default",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "copilot-default": {
+      "famiglia": "copilot",
+      "strumenti": true,
+      "visione": false,
+      "contesto_k": 128,
+      "peso": 1.0,
+      "velocita": 80
+    }
+  }
+}

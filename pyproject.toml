@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claudeberg"
+version = "0.1.0"
+description = "Steven Claudeberg: expected-cost routing engine for multi-provider AI agents and local LLMs."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+regista = "scripts._cli:main_regista"
+worker = "scripts._cli:main_worker"
+operaio-agy = "scripts._cli:main_operaio"
+qwen-locale = "scripts._cli:main_qwen_locale"
+regista-promemoria = "scripts._cli:main_promemoria"
+
+[project.optional-dependencies]
+windows = ["tzdata"]
+metrics = ["psutil"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["scripts*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S"]
+ignore = [
+  # Subprocess invocation is core to invoking configured worker CLIs, git, ps, and user-supplied --verify commands.
+  "S603",
+  # Worker CLIs and system utilities (ps, git, bash, memory_pressure, llama-server) are intentionally resolved via PATH.
+  "S607",
+  # `esegui_verifica` intentionally executes the user-provided --verify shell command with shell=True.
+  "S602",
+  # urllib.request.urlopen is only used against local http://127.0.0.1:<port> endpoints.
+  "S310",
+  # random.Random is used for non-cryptographic Thompson sampling exploration in routing.
+  "S311",
+  # Best-effort fallback blocks (metrics, optional files, chmod) intentionally ignore OSError/parsing failures.
+  "S110",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Allow pytest assertions in tests and example tests.
+"tests/**" = ["S101"]
+"examples/**" = ["S101"]
+# Existing scripts use compact naming (`I`, `l`), a few long regex/message strings, internal HTTP exception wrappers,
+# and an unused index variable; ignored here to avoid modifying legacy code style.
+"scripts/*.py" = ["E501", "E741", "B904", "B007"]

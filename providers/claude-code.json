@@ -1,0 +1,215 @@
+{
+  "_id": "claude-code",
+  "_config_id": "claude-principale",
+  "_descrizione": "Anthropic Claude Code CLI (primary account; maps to config id 'claude-principale').",
+  "_piano": "Claude Pro / Max / Ultra or Anthropic API",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "claude"
+    ]
+  },
+  "_base_lambda": 4,
+  "_fonti": [
+    "https://code.claude.com/docs/en/setup",
+    "https://code.claude.com/docs/en/headless",
+    "https://code.claude.com/docs/en/cli-reference",
+    "https://code.claude.com/docs/en/statusline"
+  ],
+  "etichetta": "Claude Code - primary account",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "claude",
+    "-p",
+    "--model",
+    "{modello}",
+    "--effort",
+    "{effort}",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--dangerously-skip-permissions",
+    "{prompt}"
+  ],
+  "env": {},
+  "parser": "claude-stream",
+  "modelli": {
+    "basso": {
+      "modello": "sonnet",
+      "effort": "low"
+    },
+    "medio": {
+      "modello": "sonnet",
+      "effort": "medium"
+    },
+    "alto": {
+      "modello": "opus",
+      "effort": "low"
+    },
+    "massimo": {
+      "modello": "opus",
+      "effort": "medium"
+    }
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "errore"
+  },
+  "pattern_quota": "usage limit|limit reached|hit your limit|rate_limit_error|resets? (at|in) ",
+  "pattern_login": "Failed to authenticate|OAuth session expired|Please run /login|not logged in",
+  "subagenti": {
+    "operaio": {
+      "file": "~/.claude/agents/operaio.md",
+      "livello": "basso"
+    },
+    "operaio-opus": {
+      "file": "~/.claude/agents/operaio-opus.md",
+      "livello": "alto"
+    }
+  },
+  "usa_per": "Primary Claude Code account for in-session subagents or headless workers. High startup overhead (~45K tokens): reserve for complex tasks.",
+  "nota": "Includes --dangerously-skip-permissions by default so headless workers run unattended (user-configurable; replace with --allowedTools if stricter isolation is desired). Live 5h/7d rate_limits can be fed from Claude Code statusLine into quota-claude-<provider>.json. Runs natively on Windows (PowerShell/CMD; Git Bash optional) and WSL 2.",
+  "_profili": [
+    {
+      "id": "haiku",
+      "fornitore": "claude-principale",
+      "modello": "haiku",
+      "costo": 3,
+      "effort": {
+        "facile": "low",
+        "media": "medium"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 3,
+        "codice": 3,
+        "remotion": 3,
+        "3d": 2,
+        "ricerche": 3,
+        "dati": 3,
+        "email": 4,
+        "esami": 3,
+        "serie": 5,
+        "verifica": 3,
+        "visione": 4,
+        "sintesi": 4
+      },
+      "nota": "Primary Claude account: very fast, strong for batch work under 100K tokens."
+    },
+    {
+      "id": "sonnet",
+      "fornitore": "claude-principale",
+      "modello": "sonnet",
+      "costo": 4,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 4,
+        "copioni": 4,
+        "codice": 5,
+        "remotion": 5,
+        "3d": 4,
+        "ricerche": 4,
+        "dati": 4,
+        "email": 5,
+        "esami": 4,
+        "serie": 4,
+        "verifica": 4,
+        "visione": 4,
+        "sintesi": 4
+      },
+      "nota": "Primary Claude account (conserve quota for director and high-value tasks)."
+    },
+    {
+      "id": "opus",
+      "fornitore": "claude-principale",
+      "modello": "opus",
+      "costo": 5,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 5,
+        "copioni": 5,
+        "codice": 5,
+        "remotion": 5,
+        "3d": 4,
+        "ricerche": 5,
+        "dati": 5,
+        "email": 5,
+        "esami": 5,
+        "serie": 3,
+        "verifica": 5,
+        "visione": 5,
+        "sintesi": 5
+      },
+      "nota": "Primary Claude account (conserve quota for director and final audits)."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "haiku",
+      "effort": [
+        "low",
+        "medium"
+      ]
+    },
+    {
+      "id": "sonnet",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    {
+      "id": "opus",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "haiku": {
+      "famiglia": "claude",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 200,
+      "peso": 0.33,
+      "velocita": 150
+    },
+    "sonnet": {
+      "famiglia": "claude",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 200,
+      "peso": 1.0,
+      "velocita": 80
+    },
+    "opus": {
+      "famiglia": "claude",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 200,
+      "peso": 1.67,
+      "velocita": 60
+    }
+  }
+}

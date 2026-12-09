@@ -1,0 +1,11 @@
+Product: LedgerLite
+Version: v2.4.0
+Release Date: 2026-03-15
+
+Raw notes:
+- BREAKING: parse_date(value) now requires an explicit fmt argument (previously defaulted to "%Y-%m-%d"). Callers must update parse_date(s) to parse_date(s, "%Y-%m-%d") or use parse_iso_date(s).
+- BREAKING: Dropped support for Python 3.8; minimum version is now Python 3.10.
+- FEATURE: export_csv() now accepts an optional delimiter parameter (default ",").
+- FEATURE: import_batch() adds an optional on_progress(done, total) callback for large ledgers.
+- FIX: Fixed half-up currency rounding drift on 3-decimal tax rates.
+- FIX: Fixed negative UTC timezone offset parsing in ledger timestamps.

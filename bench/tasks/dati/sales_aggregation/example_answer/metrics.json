@@ -1,0 +1,11 @@
+{
+  "completed_orders": 8,
+  "total_revenue": 1086.0,
+  "revenue_by_region": {
+    "North": 325.0,
+    "South": 420.0,
+    "West": 341.0
+  },
+  "top_region": "South",
+  "average_order_value": 135.75
+}

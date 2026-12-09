@@ -1,0 +1,20 @@
+{
+  "file": "inventory.py",
+  "defects": [
+    {
+      "function": "add_stock",
+      "severity": "high",
+      "description": "Overwrites stock[sku] with qty instead of adding qty to existing stock."
+    },
+    {
+      "function": "remove_stock",
+      "severity": "high",
+      "description": "Off-by-one guard allows qty == available + 1, resulting in negative stock (-1)."
+    },
+    {
+      "function": "average_price",
+      "severity": "high",
+      "description": "Divides by total_sold without guarding against zero, causing ZeroDivisionError."
+    }
+  ]
+}

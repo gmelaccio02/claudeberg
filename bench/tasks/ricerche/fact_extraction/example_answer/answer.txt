@@ -1,0 +1,27 @@
+{
+  "satellites": [
+    {
+      "name": "Aurora-1",
+      "launch_year": 2019,
+      "orbit_km": 620,
+      "mass_kg": 410,
+      "instrument": "Infrared Radiometer"
+    },
+    {
+      "name": "Borealis-2",
+      "launch_year": 2022,
+      "orbit_km": 780,
+      "mass_kg": 685,
+      "instrument": "Synthetic Aperture Radar"
+    },
+    {
+      "name": "Celeste-3",
+      "launch_year": 2024,
+      "orbit_km": 540,
+      "mass_kg": 320,
+      "instrument": "Hyperspectral Imager"
+    }
+  ],
+  "heaviest": "Borealis-2",
+  "earliest_year": 2019
+}

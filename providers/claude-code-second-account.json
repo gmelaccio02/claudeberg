@@ -1,0 +1,166 @@
+{
+  "_id": "claude-code-second-account",
+  "_config_id": "claude2",
+  "_descrizione": "Optional second Anthropic Claude Code account isolated via CLAUDE_CONFIG_DIR (maps to config id 'claude2').",
+  "_piano": "Optional second Claude Pro / Max subscription",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "claude"
+    ],
+    "env_dir": "~/.claude-2"
+  },
+  "_base_lambda": 4,
+  "_fonti": [
+    "https://code.claude.com/docs/en/settings",
+    "https://code.claude.com/docs/en/claude-directory",
+    "https://code.claude.com/docs/en/headless",
+    "https://code.claude.com/docs/en/statusline"
+  ],
+  "etichetta": "Claude Code - second account (optional)",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "claude",
+    "-p",
+    "--model",
+    "{modello}",
+    "--effort",
+    "{effort}",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--dangerously-skip-permissions",
+    "{prompt}"
+  ],
+  "env": {
+    "CLAUDE_CONFIG_DIR": "~/.claude-2"
+  },
+  "parser": "claude-stream",
+  "modelli": {
+    "basso": {
+      "modello": "sonnet",
+      "effort": "low"
+    },
+    "medio": {
+      "modello": "sonnet",
+      "effort": "medium"
+    },
+    "alto": {
+      "modello": "opus",
+      "effort": "low"
+    },
+    "massimo": {
+      "modello": "opus",
+      "effort": "medium"
+    }
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "errore"
+  },
+  "pattern_quota": "usage limit|limit reached|hit your limit|rate_limit_error|resets? (at|in) ",
+  "pattern_login": "Failed to authenticate|OAuth session expired|Please run /login|not logged in",
+  "usa_per": "Optional reserve Claude account isolated via CLAUDE_CONFIG_DIR (~/.claude-2).",
+  "nota": "Optional template: only enable if you maintain a second Claude Code account logged in under CLAUDE_CONFIG_DIR. CLAUDE_CONFIG_DIR is read once at CLI startup from the process environment (works on macOS, Linux, and Windows; exact ~/.claude.json interaction on Windows is unverified). Includes --dangerously-skip-permissions by default (user-configurable).",
+  "_profili": [
+    {
+      "id": "sonnet-claude2",
+      "fornitore": "claude2",
+      "modello": "sonnet",
+      "costo": 4.5,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 4,
+        "copioni": 4,
+        "codice": 5,
+        "remotion": 5,
+        "3d": 4,
+        "ricerche": 4,
+        "dati": 4,
+        "email": 5,
+        "esami": 4,
+        "serie": 4,
+        "verifica": 4,
+        "visione": 4,
+        "sintesi": 4
+      },
+      "nota": "Optional second Claude account (Sonnet)."
+    },
+    {
+      "id": "opus-claude2",
+      "fornitore": "claude2",
+      "modello": "opus",
+      "costo": 5.5,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 5,
+        "copioni": 5,
+        "codice": 5,
+        "remotion": 5,
+        "3d": 4,
+        "ricerche": 5,
+        "dati": 5,
+        "email": 5,
+        "esami": 5,
+        "serie": 3,
+        "verifica": 5,
+        "visione": 5,
+        "sintesi": 5
+      },
+      "nota": "Optional second Claude account (Opus)."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "sonnet-claude2",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    {
+      "id": "opus-claude2",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "sonnet-claude2": {
+      "famiglia": "claude",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 200,
+      "peso": 1.0,
+      "velocita": 80
+    },
+    "opus-claude2": {
+      "famiglia": "claude",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 200,
+      "peso": 1.67,
+      "velocita": 60
+    }
+  }
+}

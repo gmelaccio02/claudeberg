@@ -1,0 +1,8 @@
+{
+  "categoria": "documenti",
+  "titolo": "Write concise incident postmortem from timeline",
+  "prompt": "Using ONLY the incident facts below, write a structured Markdown postmortem in your response (do not create files). Required exact section headings: '## Incident Overview', '## Timeline', '## Root Cause', and '## Action Items' (at least 3 bullet or numbered items). Cite the date (2026-02-10), duration (35 minutes), failed request count (1,420), and root cause (expired TLS certificate on the Redis cache cluster). Keep the postmortem between 100 and 450 words.\n\nIncident facts:\n- Service: Northwind Cloud Session Cache\n- Date: 2026-02-10\n- 14:05 UTC: Automated alerts triggered for elevated HTTP 503 errors.\n- 14:12 UTC: On-call engineer identified TLS handshake failures when API nodes connected to the primary Redis cache cluster.\n- 14:21 UTC: Confirmed the Redis cluster TLS certificate expired at 14:00 UTC due to a missed manual renewal.\n- 14:32 UTC: Issued and deployed a renewed TLS certificate to all cache nodes.\n- 14:40 UTC: Error rate returned to baseline; incident resolved (total duration 35 minutes, 1,420 failed requests).",
+  "strumenti": false,
+  "timeout_s": 120,
+  "check": "check.py"
+}

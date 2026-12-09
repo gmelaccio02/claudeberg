@@ -1,0 +1,248 @@
+{
+  "_id": "codex",
+  "_config_id": "codex",
+  "_descrizione": "OpenAI Codex CLI in non-interactive 'codex exec --json' mode (ChatGPT Free/Plus/Pro or OpenAI API).",
+  "_piano": "ChatGPT Free / Plus / Pro or OpenAI API",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "codex"
+    ]
+  },
+  "_base_lambda": 0.3,
+  "_fonti": [
+    "https://developers.openai.com/codex/windows",
+    "https://developers.openai.com/codex/noninteractive",
+    "https://developers.openai.com/codex/agent-approvals-security",
+    "https://developers.openai.com/codex/app-server"
+  ],
+  "etichetta": "Codex - OpenAI models",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "codex",
+    "exec",
+    "--skip-git-repo-check",
+    "--ephemeral",
+    "--dangerously-bypass-approvals-and-sandbox",
+    "-m",
+    "{modello}",
+    "-c",
+    "model_reasoning_effort=\"{effort}\"",
+    "--json",
+    "{prompt}"
+  ],
+  "env": {},
+  "parser": "codex-json",
+  "modelli": {
+    "basso": {
+      "modello": "gpt-6-luna",
+      "effort": "low"
+    },
+    "medio": {
+      "modello": "gpt-6-luna",
+      "effort": "medium"
+    },
+    "alto": {
+      "modello": "gpt-reserve",
+      "effort": "high"
+    },
+    "massimo": {
+      "modello": "gpt-reserve",
+      "effort": "xhigh"
+    }
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "codex-sessioni"
+  },
+  "pattern_quota": "usage limit|rate limit (reached|exceeded)|you've hit your|limit reached|quota (exceeded|exhausted)",
+  "pattern_login": "not logged in|401 unauthorized|http 401|status 401|log in again|re-authenticate",
+  "usa_per": "Worker using ChatGPT free-tier quota (30-day window) or Plus/Pro plan. Plus-only models (e.g. gpt-6.2-astra) are disabled by default; enable if on a paid plan.",
+  "nota": "Includes --dangerously-bypass-approvals-and-sandbox by default for unattended execution (user-configurable; replace with --sandbox workspace-write for sandboxed runs; --full-auto is deprecated). Runs natively on Windows (recommended 'mxc' sandbox) and WSL 2. Official programmatic quota API is 'codex app-server' method 'account/rateLimits/read' alongside session rollout fallback.",
+  "_profili": [
+    {
+      "id": "gpt-6-luna",
+      "fornitore": "codex",
+      "modello": "gpt-6-luna",
+      "costo": 1,
+      "effort": {
+        "facile": "low",
+        "media": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 3,
+        "3d": 3,
+        "ricerche": 3,
+        "dati": 3,
+        "email": 4,
+        "esami": 2,
+        "serie": 5,
+        "verifica": 3,
+        "visione": 3,
+        "sintesi": 3
+      },
+      "nota": "Codex free-tier model (30-day quota). Best for batch extraction/classification and standard email."
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "fornitore": "codex",
+      "modello": "gpt-5.6-terra",
+      "costo": 2,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 4,
+        "copioni": 3,
+        "codice": 4,
+        "remotion": 3,
+        "3d": 3,
+        "ricerche": 3,
+        "dati": 4,
+        "email": 3,
+        "esami": 3,
+        "serie": 2,
+        "verifica": 3,
+        "visione": 4,
+        "sintesi": 4
+      },
+      "nota": "Most capable GPT model available on the free tier."
+    },
+    {
+      "id": "gpt-reserve",
+      "fornitore": "codex",
+      "modello": "gpt-reserve",
+      "costo": 3,
+      "effort": {
+        "facile": "low",
+        "media": "medium"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 2,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 2,
+        "3d": 2,
+        "ricerche": 2,
+        "dati": 3,
+        "email": 3,
+        "esami": 2,
+        "serie": 4,
+        "verifica": 2,
+        "visione": 3,
+        "sintesi": 2
+      },
+      "nota": "Reserve fallback when normal Codex quota runs out."
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "fornitore": "codex",
+      "modello": "gpt-6.2-astra",
+      "costo": 3,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": false,
+      "punteggi": {
+        "documenti": 5,
+        "copioni": 4,
+        "codice": 5,
+        "remotion": 5,
+        "3d": 5,
+        "ricerche": 4,
+        "dati": 5,
+        "email": 4,
+        "esami": 5,
+        "serie": 3,
+        "verifica": 4,
+        "visione": 5,
+        "sintesi": 5
+      },
+      "nota": "Requires ChatGPT Plus or higher; disabled by default on free accounts."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "gpt-6-luna",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    {
+      "id": "gpt-reserve",
+      "effort": [
+        "low",
+        "medium"
+      ]
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "gpt-6-luna": {
+      "famiglia": "gpt",
+      "strumenti": true,
+      "visione": false,
+      "contesto_k": 400,
+      "peso": 0.1,
+      "velocita": 150
+    },
+    "gpt-5.6-terra": {
+      "famiglia": "gpt",
+      "strumenti": true,
+      "visione": false,
+      "contesto_k": 400,
+      "peso": 1.0,
+      "velocita": 80
+    },
+    "gpt-reserve": {
+      "famiglia": "gpt",
+      "strumenti": true,
+      "visione": false,
+      "contesto_k": 400,
+      "peso": 3.0,
+      "velocita": 120
+    },
+    "gpt-6.2-astra": {
+      "famiglia": "gpt",
+      "strumenti": true,
+      "visione": false,
+      "contesto_k": 1000,
+      "peso": 2.5,
+      "velocita": 70
+    }
+  }
+}

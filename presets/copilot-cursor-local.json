@@ -1,0 +1,22 @@
+{
+  "_descrizione": "Alternative coding-agent setup combining GitHub Copilot CLI, Cursor CLI, and local Ollama.",
+  "fornitori": [
+    "copilot",
+    "cursor-agent",
+    "ollama"
+  ],
+  "catena": [
+    "ollama",
+    "copilot",
+    "cursor-agent"
+  ],
+  "regista": {
+    "host": "claude-code",
+    "nota": "Adjust host to 'claude-code', 'agy', or 'codex' to match whichever director session you run."
+  },
+  "riserve": {
+    "finestra": "weekly",
+    "percento": {}
+  },
+  "note": "Best for developers subscribed to GitHub Copilot and Cursor who also run Ollama locally. Ollama absorbs zero-cost text tasks; Copilot and Cursor CLI handle tool-assisted repository edits. Replace model placeholders and run 'regista bench' to calibrate routing scores."
+}

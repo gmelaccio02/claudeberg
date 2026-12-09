@@ -1,0 +1,8 @@
+{
+  "categoria": "dati",
+  "titolo": "Compute A/B test conversion lift and z-score",
+  "prompt": "Compute the A/B test statistics for the experiment below and reply with a valid JSON object (raw JSON or inside a ```json code block). Do not create files.\n\nExperiment data:\n- Variant A (control): 2000 visitors, 120 conversions\n- Variant B (treatment): 2000 visitors, 156 conversions\n\nRequired JSON keys:\n- rate_a: conversion rate of Variant A as a decimal (e.g. 0.06)\n- rate_b: conversion rate of Variant B as a decimal\n- absolute_lift: rate_b - rate_a as a decimal\n- relative_lift_pct: ((rate_b - rate_a) / rate_a) * 100\n- winner: \"A\" or \"B\"\n- z_score: two-proportion z-test statistic (positive if B > A), rounded to 2 decimal places",
+  "strumenti": false,
+  "timeout_s": 90,
+  "check": "check.py"
+}

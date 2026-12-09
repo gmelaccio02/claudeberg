@@ -1,0 +1,24 @@
+{
+  "decisions": [
+    "Ship the dark mode theme in v3.1 instead of deferring it to v3.2.",
+    "Freeze new API endpoints starting next week to stabilize QA.",
+    "Switch the staging database to PostgreSQL 16 prior to load testing."
+  ],
+  "action_items": [
+    {
+      "owner": "Alice",
+      "task": "Publish the updated API freeze checklist",
+      "due_date": "2026-05-12"
+    },
+    {
+      "owner": "Bruno",
+      "task": "Migrate staging database to PostgreSQL 16 and verify backups",
+      "due_date": "2026-05-15"
+    },
+    {
+      "owner": "Clara",
+      "task": "Run the dark mode accessibility audit and share the report",
+      "due_date": "2026-05-20"
+    }
+  ]
+}

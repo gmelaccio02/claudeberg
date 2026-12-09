@@ -1,0 +1,21 @@
+{
+  "_descrizione": "Two-subscription setup combining Claude Code as director/reviewer with OpenAI Codex CLI as primary worker.",
+  "fornitori": [
+    "claude-code",
+    "codex"
+  ],
+  "catena": [
+    "codex",
+    "claude-code"
+  ],
+  "regista": {
+    "host": "claude-code"
+  },
+  "riserve": {
+    "finestra": "weekly",
+    "percento": {
+      "claude-code": 25
+    }
+  },
+  "note": "Best for developers with both Claude Code and OpenAI Codex (ChatGPT Free, Plus, or Pro). Codex absorbs routine coding, data, and batch tasks at low shadow price while Claude is preserved for the director, cross-family verification, and fallback."
+}

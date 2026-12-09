@@ -1,0 +1,121 @@
+{
+  "_id": "kiro",
+  "_config_id": "kiro",
+  "_descrizione": "AWS Kiro CLI in non-interactive chat mode (--no-interactive --trust-all-tools) with stream-json output.",
+  "_piano": "Kiro Free / Pro / Pro+ / Power or KIRO_API_KEY",
+  "_windows": "wsl",
+  "_rileva": {
+    "comandi": [
+      "kiro-cli"
+    ]
+  },
+  "_base_lambda": 1.5,
+  "_fonti": [
+    "https://kiro.dev/docs/cli/headless.md"
+  ],
+  "etichetta": "Kiro CLI (AWS)",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "kiro-cli",
+    "chat",
+    "--v3",
+    "--no-interactive",
+    "--trust-all-tools",
+    "--output-format",
+    "stream-json",
+    "{prompt}"
+  ],
+  "env": {},
+  "parser": "jsonl",
+  "jsonl": {
+    "testo": [
+      "content",
+      "text",
+      "result",
+      "message.content"
+    ],
+    "filtro_tipo": {
+      "campo": "type",
+      "valori": [
+        "assistant",
+        "result",
+        "message"
+      ]
+    },
+    "uso_input": "usage.input_tokens",
+    "uso_output": "usage.output_tokens",
+    "errore": "error.message",
+    "json_unico": false
+  },
+  "modelli": {
+    "basso": "{modello}",
+    "medio": "{modello}",
+    "alto": "{modello}",
+    "massimo": "{modello}"
+  },
+  "livello_predefinito": "medio",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "errori"
+  },
+  "pattern_quota": "rate.?limit|quota|throttl|429|limit (reached|exceeded)",
+  "pattern_login": "not logged in|unauthenticated|KIRO_API_KEY|401|expired",
+  "usa_per": "Headless agentic coding via AWS Kiro CLI.",
+  "nota": "Includes documented --no-interactive and --trust-all-tools flags for unattended execution (user-configurable; replace --trust-all-tools with scoped tool flags if desired). Check 'kiro-cli chat --help' for model selection flags ('{modello}' is left for user configuration) and exact stream-json field paths. Dedicated CLI quota command and native Windows support are unverified in primary sources (marked 'wsl'; quota uses error detection). Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "kiro-default",
+      "fornitore": "kiro",
+      "modello": "{modello}",
+      "costo": 2,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 2,
+        "3d": 2,
+        "ricerche": 2,
+        "dati": 3,
+        "email": 2,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 2,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "kiro-default",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "kiro-default": {
+      "famiglia": "kiro",
+      "strumenti": true,
+      "visione": false,
+      "contesto_k": 200,
+      "peso": 1.0,
+      "velocita": 80
+    }
+  }
+}

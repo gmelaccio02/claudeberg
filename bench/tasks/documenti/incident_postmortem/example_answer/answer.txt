@@ -1,0 +1,22 @@
+## Incident Overview
+
+On 2026-02-10, the Northwind Cloud Session Cache experienced a 35-minute service degradation between 14:05 UTC and 14:40 UTC. During the outage, API nodes could not reach the Redis session cluster, resulting in 1,420 failed HTTP 503 requests before normal operation resumed.
+
+## Timeline
+
+- **14:00 UTC**: Redis cluster TLS certificate expired.
+- **14:05 UTC**: Monitoring alerts fired for elevated HTTP 503 responses.
+- **14:12 UTC**: On-call engineer traced errors to TLS handshake failures against the primary Redis cluster.
+- **14:21 UTC**: Confirmed certificate expiration caused by a missed manual renewal.
+- **14:32 UTC**: Renewed TLS certificate issued and deployed across cache nodes.
+- **14:40 UTC**: Error rates returned to baseline and incident closed.
+
+## Root Cause
+
+The incident was caused by an expired TLS certificate on the primary Redis cache cluster. Certificate renewal relied on a manual process without automated rotation or pre-expiry paging alerts.
+
+## Action Items
+
+1. Automate TLS certificate issuance and rotation for all Redis cache clusters.
+2. Add monitoring alerts at 30, 14, and 7 days prior to any internal certificate expiration.
+3. Document an emergency certificate rotation runbook and test it quarterly in staging.

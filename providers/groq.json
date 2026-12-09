@@ -1,0 +1,149 @@
+{
+  "_id": "groq",
+  "_config_id": "groq",
+  "_descrizione": "Groq OpenAI-compatible API with monthly USD budget converted to shadow price (fast text-only inference).",
+  "_piano": "Groq free tier / pay-per-token API",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [],
+    "env": [
+      "GROQ_API_KEY"
+    ]
+  },
+  "_base_lambda": 0.5,
+  "_fonti": [
+    "https://console.groq.com/docs/openai",
+    "https://console.groq.com/docs/models"
+  ],
+  "etichetta": "Groq (fast OpenAI-compatible API)",
+  "tipo": "openai",
+  "attivo": true,
+  "url": "https://api.groq.com/openai/v1",
+  "chiave_env": "GROQ_API_KEY",
+  "parser": "openai",
+  "strumenti": false,
+  "modelli": {
+    "basso": "llama-3.1-8b-instant",
+    "medio": "llama-3.3-70b-versatile",
+    "alto": "llama-3.3-70b-versatile",
+    "massimo": "llama-3.3-70b-versatile"
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "budget",
+    "budget_mensile": 10,
+    "valuta": "USD",
+    "prezzi_per_mtok": {
+      "llama-3.1-8b-instant": {
+        "input": 0.05,
+        "output": 0.08
+      },
+      "llama-3.3-70b-versatile": {
+        "input": 0.59,
+        "output": 0.79
+      }
+    }
+  },
+  "pattern_quota": "429|rate.?limit|quota|tokens per minute|requests per day",
+  "pattern_login": "401|403|invalid api key|unauthorized|GROQ_API_KEY",
+  "usa_per": "Very fast text-only classification, extraction, summaries, and cross-family checks (no tools).",
+  "nota": "Text-only HTTP OpenAI-compatible provider (strumenti: false). Requires GROQ_API_KEY in the environment (never store raw keys in config.json). Model IDs and prezzi_per_mtok are indicative placeholders (unverified against live pricing — update from https://console.groq.com/docs/models). Works natively on Windows, macOS, and Linux via Python stdlib HTTP. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "groq-fast",
+      "fornitore": "groq",
+      "modello": "llama-3.1-8b-instant",
+      "costo": 0.5,
+      "effort": {
+        "facile": "low",
+        "media": "medium"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 2,
+        "copioni": 2,
+        "codice": 2,
+        "remotion": 1,
+        "3d": 1,
+        "ricerche": 2,
+        "dati": 2,
+        "email": 3,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 1,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — text-only ultra-fast small model; calibrate with 'regista bench'."
+    },
+    {
+      "id": "groq-70b",
+      "fornitore": "groq",
+      "modello": "llama-3.3-70b-versatile",
+      "costo": 1,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 1,
+        "3d": 1,
+        "ricerche": 2,
+        "dati": 3,
+        "email": 3,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 1,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — text-only fast 70B model; calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "groq-fast",
+      "effort": [
+        "low",
+        "medium"
+      ]
+    },
+    {
+      "id": "groq-70b",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "groq-fast": {
+      "famiglia": "groq",
+      "strumenti": false,
+      "visione": false,
+      "contesto_k": 128,
+      "peso": 0.1,
+      "velocita": 300
+    },
+    "groq-70b": {
+      "famiglia": "groq",
+      "strumenti": false,
+      "visione": false,
+      "contesto_k": 128,
+      "peso": 0.3,
+      "velocita": 200
+    }
+  }
+}

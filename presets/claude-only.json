@@ -1,0 +1,19 @@
+{
+  "_descrizione": "Single-subscription setup using only Claude Code (Haiku, Sonnet, and Opus tiers).",
+  "fornitori": [
+    "claude-code"
+  ],
+  "catena": [
+    "claude-code"
+  ],
+  "regista": {
+    "host": "claude-code"
+  },
+  "riserve": {
+    "finestra": "weekly",
+    "percento": {
+      "claude-code": 20
+    }
+  },
+  "note": "Best for users with a single Claude Pro or Max subscription who want automatic tier routing (Haiku for simple/batch work, Sonnet for medium tasks, Opus for complex/final review) while reserving 20% weekly quota for the director."
+}

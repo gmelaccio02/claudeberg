@@ -1,0 +1,153 @@
+{
+  "_id": "openrouter",
+  "_config_id": "openrouter",
+  "_descrizione": "OpenRouter OpenAI-compatible API with monthly USD budget converted to shadow price (text-only).",
+  "_piano": "Pay-per-token API (OpenRouter credits)",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [],
+    "env": [
+      "OPENROUTER_API_KEY"
+    ]
+  },
+  "_base_lambda": 1.5,
+  "_fonti": [
+    "https://openrouter.ai/docs/api-reference/overview",
+    "https://openrouter.ai/models"
+  ],
+  "etichetta": "OpenRouter (pay-per-token OpenAI API)",
+  "tipo": "openai",
+  "attivo": true,
+  "url": "https://openrouter.ai/api/v1",
+  "chiave_env": "OPENROUTER_API_KEY",
+  "parser": "openai",
+  "strumenti": false,
+  "modelli": {
+    "basso": "deepseek/deepseek-chat",
+    "medio": "openai/o3-mini",
+    "alto": "anthropic/claude-sonnet-4",
+    "massimo": "anthropic/claude-sonnet-4"
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "budget",
+    "budget_mensile": 20,
+    "valuta": "USD",
+    "prezzi_per_mtok": {
+      "deepseek/deepseek-chat": {
+        "input": 0.3,
+        "output": 1.1
+      },
+      "openai/o3-mini": {
+        "input": 1.1,
+        "output": 4.4
+      },
+      "anthropic/claude-sonnet-4": {
+        "input": 3.0,
+        "output": 15.0
+      }
+    }
+  },
+  "pattern_quota": "429|rate.?limit|insufficient credits|budget|quota",
+  "pattern_login": "401|403|invalid api key|unauthorized|OPENROUTER_API_KEY",
+  "usa_per": "Pay-per-token multi-model text tasks, summaries, extraction, and --criteria verification (no tools).",
+  "nota": "Text-only HTTP OpenAI-compatible provider (strumenti: false). Requires OPENROUTER_API_KEY in the environment (never store raw keys in config.json). Model IDs and prezzi_per_mtok are indicative placeholders (unverified against live pricing — update from https://openrouter.ai/models). Works natively on Windows, macOS, and Linux via Python stdlib HTTP. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "openrouter-fast",
+      "fornitore": "openrouter",
+      "modello": "deepseek/deepseek-chat",
+      "costo": 1,
+      "effort": {
+        "facile": "low",
+        "media": "medium"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 2,
+        "3d": 2,
+        "ricerche": 2,
+        "dati": 3,
+        "email": 3,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 1,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — text-only low-cost OpenRouter tier; calibrate with 'regista bench'."
+    },
+    {
+      "id": "openrouter-strong",
+      "fornitore": "openrouter",
+      "modello": "anthropic/claude-sonnet-4",
+      "costo": 3,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 3,
+        "codice": 3,
+        "remotion": 2,
+        "3d": 2,
+        "ricerche": 3,
+        "dati": 3,
+        "email": 3,
+        "esami": 3,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 1,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — text-only higher-tier OpenRouter model; calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "openrouter-fast",
+      "effort": [
+        "low",
+        "medium"
+      ]
+    },
+    {
+      "id": "openrouter-strong",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "openrouter-fast": {
+      "famiglia": "openrouter",
+      "strumenti": false,
+      "visione": false,
+      "contesto_k": 128,
+      "peso": 0.4,
+      "velocita": 70
+    },
+    "openrouter-strong": {
+      "famiglia": "openrouter",
+      "strumenti": false,
+      "visione": false,
+      "contesto_k": 200,
+      "peso": 1.5,
+      "velocita": 70
+    }
+  }
+}

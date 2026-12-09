@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Hook UserPromptSubmit: reminds the director of the Steven Claudeberg method (zero tokens for /commands).
+set -euo pipefail
+_resolve() {
+  readlink -f "$1" 2>/dev/null || python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$1"
+}
+ROOT_DIR="$(cd "$(dirname "$(_resolve "$0")")/.." && pwd)"
+exec python3 "$ROOT_DIR/scripts/hook_promemoria.py" "$@"

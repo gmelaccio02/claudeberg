@@ -1,0 +1,95 @@
+{
+  "_id": "llamacpp-server",
+  "_config_id": "llamacpp-server",
+  "_descrizione": "Upstream llama.cpp HTTP server (llama-server, default port 8080, OpenAI-compatible /v1/chat/completions, text-only).",
+  "_piano": "Free (local hardware via llama.cpp llama-server)",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "llama-server"
+    ],
+    "porta": 8080,
+    "url": "http://127.0.0.1:8080/v1"
+  },
+  "_base_lambda": 0,
+  "_fonti": [
+    "https://github.com/ggml-org/llama.cpp",
+    "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+    "https://github.com/ggml-org/Llama-Windows",
+    "https://github.com/ggml-org/llama.cpp/discussions/19425"
+  ],
+  "etichetta": "llama.cpp server (local OpenAI-compatible)",
+  "tipo": "openai",
+  "attivo": true,
+  "url": "http://127.0.0.1:8080/v1",
+  "parser": "openai",
+  "strumenti": false,
+  "modelli": {
+    "basso": "{modello}",
+    "medio": "{modello}",
+    "alto": "{modello}",
+    "massimo": "{modello}"
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "locale"
+  },
+  "pattern_quota": "a^",
+  "pattern_login": "401|unauthorized|invalid api key",
+  "usa_per": "Zero-cost local text tasks against an already-running llama-server instance (single-model or router mode; no tools).",
+  "nota": "Text-only HTTP OpenAI-compatible provider (strumenti: false) targeting upstream llama-server default port 8080. Works natively on Windows (official CUDA/Vulkan/CPU builds and Llama-Windows), macOS, and Linux. Replace '{modello}' with the model ID returned by GET /v1/models (or router-mode preset name). If started with --api-key, add '\"chiave_env\": \"LLAMA_API_KEY\"'. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "llamacpp-http",
+      "fornitore": "llamacpp-server",
+      "modello": "{modello}",
+      "costo": 0,
+      "effort": {
+        "facile": "low",
+        "media": "medium"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 2,
+        "copioni": 2,
+        "codice": 2,
+        "remotion": 1,
+        "3d": 1,
+        "ricerche": 2,
+        "dati": 2,
+        "email": 3,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 1,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — text-only local llama-server model; replace '{modello}' and calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "llamacpp-http",
+      "effort": [
+        "low",
+        "medium"
+      ]
+    }
+  ],
+  "_capacita": {
+    "llamacpp-http": {
+      "famiglia": "llamacpp",
+      "strumenti": false,
+      "visione": false,
+      "contesto_k": 32,
+      "peso": 0,
+      "velocita": 25
+    }
+  }
+}

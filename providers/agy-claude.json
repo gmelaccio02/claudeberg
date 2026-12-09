@@ -1,0 +1,149 @@
+{
+  "_id": "agy-claude",
+  "_config_id": "agy-claude",
+  "_descrizione": "Google Antigravity CLI using the separate Claude and GPT models quota group (Sonnet and Opus via AGY).",
+  "_piano": "Google AI / Antigravity subscription",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "agy"
+    ]
+  },
+  "_base_lambda": 1.5,
+  "_fonti": [
+    "https://antigravity.google/docs/getting-started.md",
+    "https://antigravity.google/docs/cli/headless.md",
+    "https://antigravity.google/docs/cli/reference.md",
+    "https://antigravity.google/docs/cli/commands/usage"
+  ],
+  "etichetta": "AGY - Claude via Google quota",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "agy",
+    "--model",
+    "{modello}",
+    "--output-format",
+    "stream-json",
+    "--dangerously-skip-permissions",
+    "-p",
+    "{prompt}"
+  ],
+  "env": {},
+  "parser": "agy-stream",
+  "modelli": {
+    "basso": "claude-sonnet-5-5-low",
+    "medio": "claude-sonnet-5-5-medium",
+    "alto": "claude-opus-5-5-low",
+    "massimo": "claude-opus-5-5-medium"
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "agy-usage",
+    "gruppo": "Claude and GPT models"
+  },
+  "pattern_quota": "RESOURCE_EXHAUSTED|quota (exceeded|exhausted)|rate.?limit|limit (reached|exceeded)",
+  "pattern_login": "unauthenticated|not logged in|please (log|sign) in|OAuth.*(expired|invalid|failed|error|required)",
+  "usa_per": "Second AGY quota bucket, separate from Gemini Models and from direct Anthropic Claude accounts.",
+  "nota": "Includes --dangerously-skip-permissions by default for unattended headless runs (user-configurable). Quota is tracked via 'agy usage --json' under the 'Claude and GPT models' group.",
+  "_profili": [
+    {
+      "id": "sonnet-agy",
+      "fornitore": "agy-claude",
+      "modello": "claude-sonnet-5-5-{effort}",
+      "costo": 2,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 4,
+        "copioni": 4,
+        "codice": 5,
+        "remotion": 5,
+        "3d": 4,
+        "ricerche": 4,
+        "dati": 4,
+        "email": 5,
+        "esami": 4,
+        "serie": 4,
+        "verifica": 4,
+        "visione": 4,
+        "sintesi": 4
+      },
+      "nota": "Claude Sonnet via AGY (separate quota from direct Claude accounts)."
+    },
+    {
+      "id": "opus-agy",
+      "fornitore": "agy-claude",
+      "modello": "claude-opus-5-5-{effort}",
+      "costo": 3,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 5,
+        "copioni": 5,
+        "codice": 5,
+        "remotion": 5,
+        "3d": 4,
+        "ricerche": 5,
+        "dati": 5,
+        "email": 5,
+        "esami": 5,
+        "serie": 3,
+        "verifica": 5,
+        "visione": 5,
+        "sintesi": 5
+      },
+      "nota": "Claude Opus via AGY (separate quota from direct Claude accounts); top tier for writing, exams, and audits."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "sonnet-agy",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    {
+      "id": "opus-agy",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "sonnet-agy": {
+      "famiglia": "claude",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 200,
+      "peso": 1.0,
+      "velocita": 80
+    },
+    "opus-agy": {
+      "famiglia": "claude",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 200,
+      "peso": 1.67,
+      "velocita": 60
+    }
+  }
+}

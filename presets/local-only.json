@@ -1,0 +1,21 @@
+{
+  "_descrizione": "100% local, zero-subscription setup using Ollama and llama.cpp HTTP server.",
+  "fornitori": [
+    "ollama",
+    "llamacpp-server"
+  ],
+  "catena": [
+    "ollama",
+    "llamacpp-server"
+  ],
+  "regista": {
+    "host": "claude-code",
+    "opzionale": true,
+    "nota": "No cloud subscription is required; run standalone 'regista run' or connect any local/CLI host."
+  },
+  "riserve": {
+    "finestra": "weekly",
+    "percento": {}
+  },
+  "note": "Best for privacy-first or offline workflows with zero paid subscriptions. Combines Ollama and llama.cpp HTTP server (or swap in local-llamacpp for managed 4B/9B GGUF switching). With base_lambda=0 on all providers, routing optimizes latency and calibrated quality; run 'regista bench' on your local models."
+}

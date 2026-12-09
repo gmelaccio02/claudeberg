@@ -1,0 +1,194 @@
+{
+  "_id": "agy-gemini",
+  "_config_id": "agy-gemini",
+  "_descrizione": "Google Antigravity CLI using the Gemini Models quota group (Hydrogen, Neon, Carbon).",
+  "_piano": "Google AI / Antigravity subscription",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "agy"
+    ]
+  },
+  "_base_lambda": 1,
+  "_fonti": [
+    "https://antigravity.google/docs/getting-started.md",
+    "https://antigravity.google/docs/cli/headless.md",
+    "https://antigravity.google/docs/cli/reference.md",
+    "https://antigravity.google/docs/cli/commands/usage"
+  ],
+  "etichetta": "AGY - Gemini Models",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "agy",
+    "--model",
+    "{modello}",
+    "--output-format",
+    "stream-json",
+    "--dangerously-skip-permissions",
+    "-p",
+    "{prompt}"
+  ],
+  "env": {},
+  "parser": "agy-stream",
+  "modelli": {
+    "basso": "gemini-4-neon-low",
+    "medio": "gemini-4-neon-medium",
+    "alto": "gemini-4-neon-high",
+    "massimo": "gemini-4-neon-xhigh"
+  },
+  "livello_predefinito": "alto",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "agy-usage",
+    "gruppo": "Gemini Models"
+  },
+  "pattern_quota": "RESOURCE_EXHAUSTED|quota (exceeded|exhausted)|rate.?limit|limit (reached|exceeded)",
+  "pattern_login": "unauthenticated|not logged in|please (log|sign) in|OAuth.*(expired|invalid|failed|error|required)",
+  "usa_per": "Default worker for reading large contexts, research, synthesis, batch drafts, extractions, and first-pass checks.",
+  "nota": "Includes --dangerously-skip-permissions by default so headless workers do not block on approval prompts (user-configurable; also avoids Windows 11 issue where agy -p ignores permissions.allow). Quota is read via 'agy usage --json' (v1.5.22+; unavailable when authenticated with a Gemini API key).",
+  "_profili": [
+    {
+      "id": "gemini-hydrogen",
+      "fornitore": "agy-gemini",
+      "modello": "gemini-4-hydrogen-{effort}",
+      "costo": 1,
+      "effort": {
+        "facile": "low",
+        "media": "high",
+        "difficile": "xhigh"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 4,
+        "copioni": 3,
+        "codice": 4,
+        "remotion": 4,
+        "3d": 4,
+        "ricerche": 4,
+        "dati": 5,
+        "email": 5,
+        "esami": 4,
+        "serie": 4,
+        "verifica": 4,
+        "visione": 4,
+        "sintesi": 4
+      },
+      "nota": "Fast, economical Gemini 4 tier (~150 tok/s); strong on data analysis and email."
+    },
+    {
+      "id": "gemini-neon",
+      "fornitore": "agy-gemini",
+      "modello": "gemini-4-neon-{effort}",
+      "costo": 2,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 5,
+        "copioni": 4,
+        "codice": 5,
+        "remotion": 5,
+        "3d": 5,
+        "ricerche": 5,
+        "dati": 5,
+        "email": 4,
+        "esami": 5,
+        "serie": 2,
+        "verifica": 5,
+        "visione": 4,
+        "sintesi": 5
+      },
+      "nota": "General-purpose workhorse: strong across most categories except high-volume batch extraction. Reserve xhigh for manual extreme cases."
+    },
+    {
+      "id": "gemini-carbon",
+      "fornitore": "agy-gemini",
+      "modello": "gemini-4-carbon-{effort}",
+      "costo": 3,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 5,
+        "copioni": 4,
+        "codice": 5,
+        "remotion": 5,
+        "3d": 5,
+        "ricerche": 5,
+        "dati": 4,
+        "email": 3,
+        "esami": 5,
+        "serie": 1,
+        "verifica": 5,
+        "visione": 5,
+        "sintesi": 5
+      },
+      "nota": "Highest precision on vision and dense PDFs; slower (~55 tok/s) and heavier on quota; no xhigh."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "gemini-hydrogen",
+      "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    {
+      "id": "gemini-neon",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    {
+      "id": "gemini-carbon",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "gemini-hydrogen": {
+      "famiglia": "gemini",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 1000,
+      "peso": 0.5,
+      "velocita": 150
+    },
+    "gemini-neon": {
+      "famiglia": "gemini",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 1000,
+      "peso": 1.0,
+      "velocita": 110
+    },
+    "gemini-carbon": {
+      "famiglia": "gemini",
+      "strumenti": true,
+      "visione": true,
+      "contesto_k": 1000,
+      "peso": 1.33,
+      "velocita": 55
+    }
+  }
+}

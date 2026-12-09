@@ -1,0 +1,1341 @@
+{
+  "_leggimi": "Copy this file to config.json and customize as needed. Every provider runs with full permissions by default (flags --dangerously-...); adjust to your needs. The second Claude account (claude2) is optional via CLAUDE_CONFIG_DIR. See docs/safety.md.",
+  "versione": 1,
+  "lingua": "en",
+  "lingua_operai": "en",
+  "note": "Configuration for the Steven Claudeberg director skill. Edit via the web panel (regista panel) or manually in JSON. To add a new AI provider, copy a 'cli' or 'openai' provider entry, adjust command/models, and add it to the chain.",
+  "regista": {
+    "host": "claude-code",
+    "modello": "opus",
+    "effort_predefinito": "medium",
+    "effort_alto": "high",
+    "modelli_vietati": [
+      "fable"
+    ],
+    "avvio": {
+      "medio": "regista-medio  (= claude --model opus --effort medium)",
+      "alto": "regista-alto  (= claude --model opus --effort high)"
+    }
+  },
+  "domande": {
+    "sempre": true,
+    "con_risposta_consigliata": true,
+    "parole_per_saltarle": [
+      "go",
+      "no questions",
+      "proceed"
+    ],
+    "semplice": "questions and lookups only; any edit, even one line, goes through the method",
+    "nota_limite": "No limit on clarifying questions: ask everything needed before executing."
+  },
+  "soglia": {
+    "descrizione": "Any single threshold is enough to split work across workers.",
+    "passi_min": 5,
+    "token_lettura_min": 30000,
+    "file_da_modificare_min": 4,
+    "parti_indipendenti_min": 3,
+    "elementi_in_serie_min": 5
+  },
+  "livelli": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "catena": [
+    "agy-gemini",
+    "agy-claude",
+    "claude-principale",
+    "claude2"
+  ],
+  "esecuzione": {
+    "inattivita_minuti": 5,
+    "inattivita_per_categoria": {
+      "remotion": 20,
+      "3d": 20
+    },
+    "timeout_totale_minuti": 0,
+    "max_paralleli_per_fornitore": 0,
+    "cache_quote_secondi": 120,
+    "riprova_quota_senza_orario_minuti": 60,
+    "max_caratteri_lavoro_parziale": 20000,
+    "pattern_rete": "ENOTFOUND|EAI_AGAIN|getaddrinfo|Can't reach the API server|Network is unreachable|ECONNRESET|ECONNREFUSED|ETIMEDOUT|Connection reset by peer|Failed to fetch|fetch failed|workspace routing discovery failed|Could not resolve host|Temporary failure in name resolution",
+    "cartella_dati": "~/.local/share/claudeberg"
+  },
+  "istruzioni_operaio": "You are a director's worker. Execute the task strictly without expanding scope or making unsolicited creative decisions. Work locally first (scripts, grep, ffmpeg). Do not publish, do not send anything externally, do not delete files; preserve previous versions. If an assigned output file already exists, edit only that file. At the end, write a section starting with 'SUMMARY:' (or 'RIASSUNTO:') of at most 10 lines: result, files touched, open doubts. FREE HELPER: for small mechanical sub-tasks (classification, extraction, short summaries, format checks, draft lists) you may call the local model via `qwen-locale \"instructions\" --livello basso [--input file]` (medio/alto for deeper reasoning); it costs zero tokens but is slower, so use it on small pieces and always verify its output. If it replies OCCUPATO, handle it yourself.",
+  "fornitori": {
+    "agy-gemini": {
+      "etichetta": "AGY - Gemini Neon",
+      "tipo": "cli",
+      "attivo": true,
+      "comando": [
+        "agy",
+        "--model",
+        "{modello}",
+        "--output-format",
+        "stream-json",
+        "--dangerously-skip-permissions",
+        "-p",
+        "{prompt}"
+      ],
+      "env": {},
+      "parser": "agy-stream",
+      "modelli": {
+        "basso": "gemini-4-neon-low",
+        "medio": "gemini-4-neon-medium",
+        "alto": "gemini-4-neon-high",
+        "massimo": "gemini-4-neon-xhigh"
+      },
+      "livello_predefinito": "alto",
+      "quota": {
+        "metodo": "agy-usage",
+        "gruppo": "Gemini Models"
+      },
+      "pattern_quota": "RESOURCE_EXHAUSTED|quota (exceeded|exhausted)|rate.?limit|limit (reached|exceeded)",
+      "pattern_login": "unauthenticated|not logged in|please (log|sign) in|OAuth.*(expired|invalid|failed|error|required)",
+      "usa_per": "Default worker: heavy reading, research, synthesis, batch drafts/variants, extractions, initial checks."
+    },
+    "agy-claude": {
+      "etichetta": "AGY - Claude via Google quota",
+      "tipo": "cli",
+      "attivo": true,
+      "comando": [
+        "agy",
+        "--model",
+        "{modello}",
+        "--output-format",
+        "stream-json",
+        "--dangerously-skip-permissions",
+        "-p",
+        "{prompt}"
+      ],
+      "env": {},
+      "parser": "agy-stream",
+      "modelli": {
+        "basso": "claude-sonnet-5-5-low",
+        "medio": "claude-sonnet-5-5-medium",
+        "alto": "claude-opus-5-5-low",
+        "massimo": "claude-opus-5-5-medium"
+      },
+      "livello_predefinito": "basso",
+      "quota": {
+        "metodo": "agy-usage",
+        "gruppo": "Claude and GPT models"
+      },
+      "pattern_quota": "RESOURCE_EXHAUSTED|quota (exceeded|exhausted)|rate.?limit|limit (reached|exceeded)",
+      "pattern_login": "unauthenticated|not logged in|please (log|sign) in|OAuth.*(expired|invalid|failed|error|required)",
+      "usa_per": "Separate second AGY quota: takes over when Gemini reaches 0%."
+    },
+    "claude-principale": {
+      "etichetta": "Claude Code - primary account",
+      "tipo": "cli",
+      "attivo": true,
+      "comando": [
+        "claude",
+        "-p",
+        "--model",
+        "{modello}",
+        "--effort",
+        "{effort}",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--dangerously-skip-permissions",
+        "{prompt}"
+      ],
+      "env": {},
+      "parser": "claude-stream",
+      "modelli": {
+        "basso": {
+          "modello": "sonnet",
+          "effort": "low"
+        },
+        "medio": {
+          "modello": "sonnet",
+          "effort": "medium"
+        },
+        "alto": {
+          "modello": "opus",
+          "effort": "low"
+        },
+        "massimo": {
+          "modello": "opus",
+          "effort": "medium"
+        }
+      },
+      "livello_predefinito": "basso",
+      "quota": {
+        "metodo": "errore"
+      },
+      "pattern_quota": "usage limit|limit reached|hit your limit|rate_limit_error|resets? (at|in) ",
+      "pattern_login": "Failed to authenticate|OAuth session expired|Please run /login|not logged in",
+      "subagenti": {
+        "operaio": {
+          "file": "~/.claude/agents/operaio.md",
+          "livello": "basso"
+        },
+        "operaio-opus": {
+          "file": "~/.claude/agents/operaio-opus.md",
+          "livello": "alto"
+        }
+      },
+      "usa_per": "Internal workers: in-session subagents (operaio, operaio-opus) or headless CLI. Startup overhead ~45K tokens: reserve for substantial tasks."
+    },
+    "claude2": {
+      "etichetta": "Claude Code - secondary account (claude2)",
+      "tipo": "cli",
+      "attivo": true,
+      "comando": [
+        "claude",
+        "-p",
+        "--model",
+        "{modello}",
+        "--effort",
+        "{effort}",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--dangerously-skip-permissions",
+        "{prompt}"
+      ],
+      "env": {
+        "CLAUDE_CONFIG_DIR": "~/.claude-2"
+      },
+      "parser": "claude-stream",
+      "modelli": {
+        "basso": {
+          "modello": "sonnet",
+          "effort": "low"
+        },
+        "medio": {
+          "modello": "sonnet",
+          "effort": "medium"
+        },
+        "alto": {
+          "modello": "opus",
+          "effort": "low"
+        },
+        "massimo": {
+          "modello": "opus",
+          "effort": "medium"
+        }
+      },
+      "livello_predefinito": "basso",
+      "quota": {
+        "metodo": "errore"
+      },
+      "pattern_quota": "usage limit|limit reached|hit your limit|rate_limit_error|resets? (at|in) ",
+      "pattern_login": "Failed to authenticate|OAuth session expired|Please run /login|not logged in",
+      "usa_per": "Last-resort reserve: workers running on the secondary account quota."
+    },
+    "locale-qwen": {
+      "etichetta": "Local - Qwen3.5-4B always ready + Qwen3.5-9B for high (free)",
+      "tipo": "cli",
+      "attivo": true,
+      "comando": [
+        "qwen-locale",
+        "{prompt}",
+        "--livello",
+        "{modello}"
+      ],
+      "env": {},
+      "parser": "testo",
+      "modelli": {
+        "basso": "basso",
+        "medio": "medio",
+        "alto": "alto",
+        "massimo": "massimo"
+      },
+      "livello_predefinito": "basso",
+      "livelli_ammessi": [
+        "basso",
+        "medio",
+        "alto"
+      ],
+      "quota": {
+        "metodo": "locale"
+      },
+      "pattern_quota": "a^",
+      "pattern_login": "a^",
+      "usa_per": "Local Qwen3.5-4B (small, always available even during heavy renders) + Qwen3.5-9B for high/max levels when free RAM >= 50%. Best for simple closed tasks: batch extraction, classification, verification, summaries. No tools available (returns NON_POSSO if files/web/commands are needed)."
+    },
+    "codex": {
+      "etichetta": "Codex - OpenAI models (free tier)",
+      "tipo": "cli",
+      "attivo": true,
+      "comando": [
+        "codex",
+        "exec",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "-m",
+        "{modello}",
+        "-c",
+        "model_reasoning_effort=\"{effort}\"",
+        "--json",
+        "{prompt}"
+      ],
+      "env": {},
+      "parser": "codex-json",
+      "modelli": {
+        "basso": {
+          "modello": "gpt-6-luna",
+          "effort": "low"
+        },
+        "medio": {
+          "modello": "gpt-6-luna",
+          "effort": "medium"
+        },
+        "alto": {
+          "modello": "gpt-reserve",
+          "effort": "high"
+        },
+        "massimo": {
+          "modello": "gpt-reserve",
+          "effort": "xhigh"
+        }
+      },
+      "livello_predefinito": "basso",
+      "quota": {
+        "metodo": "codex-sessioni"
+      },
+      "pattern_quota": "usage limit|rate limit (reached|exceeded)|you've hit your|limit reached|quota (exceeded|exhausted)",
+      "pattern_login": "not logged in|401 unauthorized|http 401|status 401|log in again|re-authenticate",
+      "usa_per": "Worker using the ChatGPT free-tier quota (30-day window). Plus-only models (e.g. astra) are disabled by default; enable them if you have a paid plan.",
+      "livelli_ammessi": [
+        "basso",
+        "medio",
+        "alto",
+        "massimo"
+      ]
+    }
+  },
+  "desktop": {
+    "ordine": [
+      "script-osascript",
+      "playwright-invisibile",
+      "cua-background",
+      "computer-use"
+    ],
+    "regole": [
+      "Scripts and APIs first (osascript/JXA, CLI, connectors): no mouse, no screen.",
+      "Browser: headless Playwright MCP with a dedicated profile; one worker per profile at a time.",
+      "Desktop apps: Cua Driver in background, one app or window per worker; if refused in background, ask the user instead of taking over the real mouse.",
+      "computer-use only as a last resort and after notifying the user."
+    ]
+  },
+  "nome_skill": "claudeberg",
+  "locale": {
+    "nota": "Two local free models served via llama-server (qwen-locale wrapper): small Qwen3.5-4B always available, larger Qwen3.5-9B for high/max levels when free RAM >= 50%.",
+    "modello": "~/models/qwen/Qwen3.5-4B-UD-Q4_K_XL.gguf",
+    "porta": 8788,
+    "contesto": 20480,
+    "paralleli": 1,
+    "mtp": true,
+    "argomenti_extra": [],
+    "spegni_dopo_minuti": 15,
+    "attesa_avvio_secondi": 240,
+    "timeout_richiesta_secondi": 3600,
+    "ram_libera_min_percento": 10,
+    "processi_bloccanti": [
+      "[Bb]lender.* -b( |$)",
+      "remotion(\\.js)? (render|still|benchmark)",
+      "@remotion/(renderer|cli).*render"
+    ],
+    "livelli": {
+      "basso": {
+        "ragionamento": false,
+        "temperatura": 0.7,
+        "max_token": 4096
+      },
+      "medio": {
+        "ragionamento": true,
+        "budget_ragionamento": 1024,
+        "temperatura": 0.6,
+        "max_token": 8192
+      },
+      "alto": {
+        "ragionamento": true,
+        "budget_ragionamento": 4096,
+        "temperatura": 0.6,
+        "max_token": 16384
+      },
+      "massimo": {
+        "ragionamento": true,
+        "budget_ragionamento": -1,
+        "temperatura": 0.6,
+        "max_token": 32768
+      }
+    },
+    "modello_grande": "~/models/qwen/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+    "livelli_grande": [
+      "alto",
+      "massimo"
+    ],
+    "grande_ram_libera_min_percento": 50,
+    "ram_piccolo_percento": 22
+  },
+  "catene": {
+    "nota": "Task-specific fallback chains (regista run --tipo X). 'predefinita' matches 'catena'.",
+    "serie": [
+      "locale-qwen",
+      "agy-gemini",
+      "agy-claude",
+      "claude-principale",
+      "claude2"
+    ],
+    "verifica": [
+      "locale-qwen",
+      "agy-gemini",
+      "agy-claude",
+      "claude-principale",
+      "claude2"
+    ],
+    "sintesi": [
+      "locale-qwen",
+      "agy-gemini",
+      "agy-claude",
+      "claude-principale",
+      "claude2"
+    ]
+  },
+  "misura": {
+    "costo_avvio_operaio_claude": 45000,
+    "soglia_rifatti_percento": 30,
+    "nota": "Savings estimate: tokens processed by non-Claude workers plus avoided Claude worker startup overhead (~45K tokens)."
+  },
+  "registi": {
+    "nota": "Director configuration per host platform. The orchestration method is the same everywhere (references/method.md).",
+    "claude": {
+      "modello": "opus",
+      "effort": "medium",
+      "effort_alto": "high",
+      "vietati": [
+        "fable"
+      ],
+      "fornitori_propri": [
+        "claude-principale",
+        "claude2"
+      ]
+    },
+    "agy": {
+      "modello": "gemini-4-neon-high",
+      "fornitori_propri": [
+        "agy-gemini"
+      ]
+    },
+    "codex": {
+      "modello": "gpt-6.2-astra",
+      "effort": "medium",
+      "fornitori_propri": [
+        "codex"
+      ],
+      "nota": "Requires ChatGPT Plus to act as director; on a free plan, Codex models are used only as workers."
+    }
+  },
+  "profili": {
+    "nota": "Model capability map (summary in references/models.md). Scores 1-5 per category; cost reflects quota scarcity (0 local Qwen ... 5 Opus on Claude accounts); effort per difficulty (omitted = unsuitable). Routing picks the lowest-cost available model meeting the threshold, with quota penalties when remaining quota is low.",
+    "categorie": {
+      "documenti": "documents and functional manuals",
+      "copioni": "short scripts and creative copy",
+      "codice": "code and automation",
+      "remotion": "videos with Remotion (React/TS)",
+      "3d": "3D: Blender Python, three.js",
+      "ricerche": "web research and source synthesis",
+      "dati": "data analysis and statistics",
+      "email": "email and communications",
+      "esami": "rigorous exam and study materials",
+      "serie": "batch extraction and classification",
+      "verifica": "verification and compliance checks",
+      "visione": "images, screenshots, scanned PDFs",
+      "sintesi": "structured notes and summaries of long documents"
+    },
+    "soglie": {
+      "facile": 3,
+      "media": 4,
+      "difficile": 5
+    },
+    "penalita_quota": [
+      {
+        "sotto": 20,
+        "aggiungi": 2
+      },
+      {
+        "sotto": 40,
+        "aggiungi": 1
+      }
+    ],
+    "riserva_regista": {
+      "fornitore": "agy-gemini",
+      "lascia_percento": 15,
+      "se_claude_oltre": 90
+    },
+    "modelli": {
+      "qwen-locale": {
+        "fornitore": "locale-qwen",
+        "modello": "{effort}",
+        "costo": 0,
+        "effort": {
+          "facile": "basso",
+          "media": "alto"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 2,
+          "copioni": 2,
+          "codice": 2,
+          "remotion": 1,
+          "3d": 1,
+          "ricerche": 2,
+          "dati": 2,
+          "email": 3,
+          "esami": 2,
+          "serie": 4,
+          "verifica": 3,
+          "sintesi": 3
+        },
+        "nota": "Free, no tools (no files/web/commands: replies NON_POSSO). Best for short closed tasks; no vision (no mmproj)."
+      },
+      "gemini-hydrogen": {
+        "fornitore": "agy-gemini",
+        "modello": "gemini-4-hydrogen-{effort}",
+        "costo": 1,
+        "effort": {
+          "facile": "low",
+          "media": "high",
+          "difficile": "xhigh"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 4,
+          "copioni": 3,
+          "codice": 4,
+          "remotion": 4,
+          "3d": 4,
+          "ricerche": 4,
+          "dati": 5,
+          "email": 5,
+          "esami": 4,
+          "serie": 4,
+          "verifica": 4,
+          "visione": 4,
+          "sintesi": 4
+        },
+        "nota": "Fast, low-cost Gemini 4 tier ($1.5/$7.5, ~150 tok/s); strong on data and email."
+      },
+      "gpt-6-luna": {
+        "fornitore": "codex",
+        "modello": "gpt-6-luna",
+        "costo": 1,
+        "effort": {
+          "facile": "low",
+          "media": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 3,
+          "copioni": 2,
+          "codice": 3,
+          "remotion": 3,
+          "3d": 3,
+          "ricerche": 3,
+          "dati": 3,
+          "email": 4,
+          "esami": 2,
+          "serie": 5,
+          "verifica": 3,
+          "visione": 3,
+          "sintesi": 3
+        },
+        "nota": "Codex free tier (30-day quota). Best for batch extraction/classification and standard email."
+      },
+      "gemini-neon": {
+        "fornitore": "agy-gemini",
+        "modello": "gemini-4-neon-{effort}",
+        "costo": 2,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 5,
+          "copioni": 4,
+          "codice": 5,
+          "remotion": 5,
+          "3d": 5,
+          "ricerche": 5,
+          "dati": 5,
+          "email": 4,
+          "esami": 5,
+          "serie": 2,
+          "verifica": 5,
+          "visione": 4,
+          "sintesi": 5
+        },
+        "nota": "Main workhorse: strong across categories except batch jobs. Reserve xhigh for extreme cases."
+      },
+      "sonnet-agy": {
+        "fornitore": "agy-claude",
+        "modello": "claude-sonnet-5-5-{effort}",
+        "costo": 2,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 4,
+          "copioni": 4,
+          "codice": 5,
+          "remotion": 5,
+          "3d": 4,
+          "ricerche": 4,
+          "dati": 4,
+          "email": 5,
+          "esami": 4,
+          "serie": 4,
+          "verifica": 4,
+          "visione": 4,
+          "sintesi": 4
+        },
+        "nota": "Sonnet 5.5 via AGY (Claude and GPT group, separate quota from Claude accounts). Avoid max."
+      },
+      "gpt-5.6-terra": {
+        "fornitore": "codex",
+        "modello": "gpt-5.6-terra",
+        "costo": 2,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 4,
+          "copioni": 3,
+          "codice": 4,
+          "remotion": 3,
+          "3d": 3,
+          "ricerche": 3,
+          "dati": 4,
+          "email": 3,
+          "esami": 3,
+          "serie": 2,
+          "verifica": 3,
+          "visione": 4,
+          "sintesi": 4
+        },
+        "nota": "Legacy but most capable GPT model on the free tier."
+      },
+      "gpt-reserve": {
+        "fornitore": "codex",
+        "modello": "gpt-reserve",
+        "costo": 3,
+        "effort": {
+          "facile": "low",
+          "media": "medium"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 2,
+          "copioni": 2,
+          "codice": 3,
+          "remotion": 2,
+          "3d": 2,
+          "ricerche": 2,
+          "dati": 3,
+          "email": 3,
+          "esami": 2,
+          "serie": 4,
+          "verifica": 2,
+          "visione": 3,
+          "sintesi": 2
+        },
+        "nota": "Reserve fallback when normal Codex quota runs out. Last resort."
+      },
+      "gemini-carbon": {
+        "fornitore": "agy-gemini",
+        "modello": "gemini-4-carbon-{effort}",
+        "costo": 3,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 5,
+          "copioni": 4,
+          "codice": 5,
+          "remotion": 5,
+          "3d": 5,
+          "ricerche": 5,
+          "dati": 4,
+          "email": 3,
+          "esami": 5,
+          "serie": 1,
+          "verifica": 5,
+          "visione": 5,
+          "sintesi": 5
+        },
+        "nota": "Highest precision on vision and dense PDFs, slower (~55 tok/s) and pricier; no xhigh."
+      },
+      "opus-agy": {
+        "fornitore": "agy-claude",
+        "modello": "claude-opus-5-5-{effort}",
+        "costo": 3,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 5,
+          "copioni": 5,
+          "codice": 5,
+          "remotion": 5,
+          "3d": 4,
+          "ricerche": 5,
+          "dati": 5,
+          "email": 5,
+          "esami": 5,
+          "serie": 3,
+          "verifica": 5,
+          "visione": 5,
+          "sintesi": 5
+        },
+        "nota": "Opus 5.5 via AGY (separate quota from Claude accounts): top tier for creative copy, exams, and audits."
+      },
+      "haiku": {
+        "fornitore": "claude-principale",
+        "modello": "haiku",
+        "costo": 3,
+        "effort": {
+          "facile": "low",
+          "media": "medium"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 3,
+          "copioni": 3,
+          "codice": 3,
+          "remotion": 3,
+          "3d": 2,
+          "ricerche": 3,
+          "dati": 3,
+          "email": 4,
+          "esami": 3,
+          "serie": 5,
+          "verifica": 3,
+          "visione": 4,
+          "sintesi": 4
+        },
+        "nota": "Primary Claude account: very fast, strong for batch work (under 100K tokens)."
+      },
+      "sonnet": {
+        "fornitore": "claude-principale",
+        "modello": "sonnet",
+        "costo": 4,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 4,
+          "copioni": 4,
+          "codice": 5,
+          "remotion": 5,
+          "3d": 4,
+          "ricerche": 4,
+          "dati": 4,
+          "email": 5,
+          "esami": 4,
+          "serie": 4,
+          "verifica": 4,
+          "visione": 4,
+          "sintesi": 4
+        },
+        "nota": "Primary Claude account (conserve quota)."
+      },
+      "opus": {
+        "fornitore": "claude-principale",
+        "modello": "opus",
+        "costo": 5,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 5,
+          "copioni": 5,
+          "codice": 5,
+          "remotion": 5,
+          "3d": 4,
+          "ricerche": 5,
+          "dati": 5,
+          "email": 5,
+          "esami": 5,
+          "serie": 3,
+          "verifica": 5,
+          "visione": 5,
+          "sintesi": 5
+        },
+        "nota": "Primary Claude account (conserve quota)."
+      },
+      "sonnet-claude2": {
+        "fornitore": "claude2",
+        "modello": "sonnet",
+        "costo": 4.5,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 4,
+          "copioni": 4,
+          "codice": 5,
+          "remotion": 5,
+          "3d": 4,
+          "ricerche": 4,
+          "dati": 4,
+          "email": 5,
+          "esami": 4,
+          "serie": 4,
+          "verifica": 4,
+          "visione": 4,
+          "sintesi": 4
+        },
+        "nota": "Secondary Claude account."
+      },
+      "opus-claude2": {
+        "fornitore": "claude2",
+        "modello": "opus",
+        "costo": 5.5,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": true,
+        "punteggi": {
+          "documenti": 5,
+          "copioni": 5,
+          "codice": 5,
+          "remotion": 5,
+          "3d": 4,
+          "ricerche": 5,
+          "dati": 5,
+          "email": 5,
+          "esami": 5,
+          "serie": 3,
+          "verifica": 5,
+          "visione": 5,
+          "sintesi": 5
+        },
+        "nota": "Secondary Claude account."
+      },
+      "gpt-6.2-astra": {
+        "fornitore": "codex",
+        "modello": "gpt-6.2-astra",
+        "costo": 3,
+        "effort": {
+          "facile": "low",
+          "media": "medium",
+          "difficile": "high"
+        },
+        "attivo": false,
+        "punteggi": {
+          "documenti": 5,
+          "copioni": 4,
+          "codice": 5,
+          "remotion": 5,
+          "3d": 5,
+          "ricerche": 4,
+          "dati": 5,
+          "email": 4,
+          "esami": 5,
+          "serie": 3,
+          "verifica": 4,
+          "visione": 5,
+          "sintesi": 5
+        },
+        "nota": "Requires ChatGPT Plus: disabled by default on free accounts."
+      }
+    },
+    "prove_pratiche": "Baseline notes for Remotion/3D scoring; adjust scores based on your own benchmark runs."
+  },
+  "instradamento": {
+    "nota": "Expected-cost routing configuration. All prior parameters live here rather than in code. Set attivo=false to fall back to deterministic score-based routing.",
+    "attivo": true,
+    "bracci": {
+      "qwen-locale": [
+        "basso",
+        "alto"
+      ],
+      "gemini-hydrogen": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "gemini-neon": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "gemini-carbon": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "sonnet-agy": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "opus-agy": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "gpt-6-luna": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "gpt-5.6-terra": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "gpt-reserve": [
+        "low",
+        "medium"
+      ],
+      "haiku": [
+        "low",
+        "medium"
+      ],
+      "sonnet": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "opus": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "sonnet-claude2": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "opus-claude2": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "gpt-6.2-astra": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "capacita": {
+      "nota": "Model capabilities: family (for cross-family verification and cascade), tools (files/commands/web), vision, context in K tokens, relative quota weight, speed in tok/s for time estimates. effort_cambia_modello indicates effort switches the underlying model (Qwen 4B/9B). Codex vision is set to false by default.",
+      "qwen-locale": {
+        "famiglia": "qwen",
+        "strumenti": false,
+        "visione": false,
+        "contesto_k": 20,
+        "peso": 0,
+        "velocita": 25,
+        "effort_cambia_modello": true
+      },
+      "gemini-hydrogen": {
+        "famiglia": "gemini",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 1000,
+        "peso": 0.5,
+        "velocita": 150
+      },
+      "gemini-neon": {
+        "famiglia": "gemini",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 1000,
+        "peso": 1.0,
+        "velocita": 110
+      },
+      "gemini-carbon": {
+        "famiglia": "gemini",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 1000,
+        "peso": 1.33,
+        "velocita": 55
+      },
+      "sonnet-agy": {
+        "famiglia": "claude",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 200,
+        "peso": 1.0,
+        "velocita": 80
+      },
+      "opus-agy": {
+        "famiglia": "claude",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 200,
+        "peso": 1.67,
+        "velocita": 60
+      },
+      "gpt-6-luna": {
+        "famiglia": "gpt",
+        "strumenti": true,
+        "visione": false,
+        "contesto_k": 400,
+        "peso": 0.1,
+        "velocita": 150
+      },
+      "gpt-5.6-terra": {
+        "famiglia": "gpt",
+        "strumenti": true,
+        "visione": false,
+        "contesto_k": 400,
+        "peso": 1.0,
+        "velocita": 80
+      },
+      "gpt-reserve": {
+        "famiglia": "gpt",
+        "strumenti": true,
+        "visione": false,
+        "contesto_k": 400,
+        "peso": 3.0,
+        "velocita": 120
+      },
+      "gpt-6.2-astra": {
+        "famiglia": "gpt",
+        "strumenti": true,
+        "visione": false,
+        "contesto_k": 1000,
+        "peso": 2.5,
+        "velocita": 70
+      },
+      "haiku": {
+        "famiglia": "claude",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 200,
+        "peso": 0.33,
+        "velocita": 150
+      },
+      "sonnet": {
+        "famiglia": "claude",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 200,
+        "peso": 1.0,
+        "velocita": 80
+      },
+      "opus": {
+        "famiglia": "claude",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 200,
+        "peso": 1.67,
+        "velocita": 60
+      },
+      "sonnet-claude2": {
+        "famiglia": "claude",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 200,
+        "peso": 1.0,
+        "velocita": 80
+      },
+      "opus-claude2": {
+        "famiglia": "claude",
+        "strumenti": true,
+        "visione": true,
+        "contesto_k": 200,
+        "peso": 1.67,
+        "velocita": 60
+      }
+    },
+    "macro_categorie": {
+      "codice": [
+        "codice",
+        "remotion",
+        "3d"
+      ],
+      "testi": [
+        "documenti",
+        "copioni",
+        "email",
+        "esami",
+        "sintesi"
+      ],
+      "dati": [
+        "dati",
+        "serie",
+        "ricerche"
+      ],
+      "controllo": [
+        "verifica",
+        "visione"
+      ]
+    },
+    "requisiti": {
+      "categorie_con_strumenti": [
+        "codice",
+        "remotion",
+        "3d",
+        "ricerche"
+      ],
+      "categorie_con_visione": [
+        "visione"
+      ],
+      "pattern_strumenti_compito": "\\b(scrivi|crea|modifica|salva|aggiorna|esegui|lancia|rinomina|sposta)\\b[^\\n]{0,80}(/|~|\\bfile\\b|\\bcartella\\b)",
+      "contesto_frazione_max": 0.6
+    },
+    "rubrica": {
+      "nota": "Touched files and context are estimated automatically (from --input and paths referenced in the prompt, same estimator as 'regista measure'); openness, domain, risk are provided via --rubric A,D,R (0-2 each). Total 0-10.",
+      "file_soglie": [
+        1,
+        4
+      ],
+      "contesto_soglie_k": [
+        20,
+        100
+      ],
+      "facile_max": 2,
+      "media_max": 5,
+      "difficile_se_giudizio_pieno": true
+    },
+    "qualita": {
+      "delta_effort": {
+        "low": -0.5,
+        "basso": -0.5,
+        "medium": 0,
+        "medio": 0,
+        "high": 0.5,
+        "alto": 0.5,
+        "xhigh": 0.75,
+        "massimo": 0.75
+      },
+      "soglie": {
+        "facile": 3,
+        "media": 4,
+        "difficile": 4.5
+      },
+      "tabella_p0": [
+        [
+          1,
+          0.93
+        ],
+        [
+          0,
+          0.85
+        ],
+        [
+          -0.5,
+          0.75
+        ],
+        [
+          -1,
+          0.6
+        ],
+        [
+          -2,
+          0.35
+        ]
+      ],
+      "p0_altrimenti": 0.15,
+      "priore_n0": 6,
+      "decadimento": 0.98,
+      "accettazione_implicita_ore": 24,
+      "accettazione_implicita_peso": 0.5,
+      "q_min": {
+        "facile": 0.7,
+        "media": 0.8,
+        "difficile": 0.88,
+        "esame": 0.92,
+        "finale": 0.92
+      },
+      "effort_base": {
+        "media": "medium"
+      }
+    },
+    "costo": {
+      "nota": "Unit = 1K token-equivalents (token_out + 0.1 * token_in) at shadow price 1. C1 = lambda*weight*T + w_t*minutes + p_tech*w_t*tech_penalty_min; E[C] = C1 + C_ver + (1-q)*(C1_safe + C_ver). Token and duration estimates use the log median per (arm, macro) or (arm) once campioni_min samples exist, otherwise blended with prior estimates.",
+      "w_t_per_minuto": 2,
+      "penalita_tecnica_minuti": 3,
+      "verifica": {
+        "script": 0,
+        "criteri": 3,
+        "regista": 12
+      },
+      "campioni_min": 3,
+      "token_iniziali_k": {
+        "gemini-hydrogen:high": 50,
+        "gemini-neon:high": 92,
+        "gemini-neon:medium": 55,
+        "gemini-carbon:high": 100,
+        "sonnet-agy:medium": 18,
+        "sonnet:medium": 18,
+        "sonnet-claude2:medium": 18,
+        "qwen-locale:basso": 1,
+        "qwen-locale:alto": 4
+      },
+      "token_predefiniti_k": 30,
+      "moltiplicatore_effort": {
+        "low": 0.6,
+        "basso": 0.6,
+        "medium": 1.0,
+        "medio": 1.0,
+        "high": 1.6,
+        "alto": 1.6,
+        "xhigh": 2.5,
+        "massimo": 2.5
+      },
+      "minuti_fissi": 0.5,
+      "p_tech_priore": [
+        0.5,
+        9.5
+      ]
+    },
+    "quota": {
+      "nota": "lambda_g = base_g * max over windows of sigma_w; sigma_w = clamp((B*H + reserved + 1) / max(R - reserve, 0.5), sigma_min, sigma_max). R = % remaining, H = hours to reset, B = burn rate %/h (48h history; without history B = R/H, neutral).",
+      "base_lambda": {
+        "locale-qwen": 0,
+        "codex": 0.3,
+        "agy-gemini": 1,
+        "agy-claude": 1.5,
+        "claude2": 4,
+        "claude-principale": 4
+      },
+      "sigma_min": 0.1,
+      "sigma_max": 5,
+      "storia_ore": 48,
+      "storia_ore_min": 1,
+      "ore_finestra": {
+        "5h": 5,
+        "weekly": 168,
+        "unica": 720
+      },
+      "quota_per_delega_percento": {
+        "agy-gemini": 2,
+        "agy-claude": 3,
+        "claude-principale": 2,
+        "claude2": 2,
+        "codex": 1,
+        "locale-qwen": 0
+      }
+    },
+    "riserva_regista": {
+      "nota": "P12: weekly quota reserved for the director on primary/secondary Claude accounts. Below this threshold, workers skip the account.",
+      "finestra": "weekly",
+      "percento": {
+        "claude-principale": 25,
+        "claude2": 25
+      }
+    },
+    "esplorazione": {
+      "probabilita": 0.1,
+      "lambda_max": 2,
+      "n_max": 10,
+      "p0_min": 0.6,
+      "tolleranza_q": 0.1
+    },
+    "cascata": {
+      "salti_max": 2,
+      "tolleranza_q": 0.15,
+      "salto_q_min": 0.05,
+      "timeout_verifica_secondi": 300
+    },
+    "apprendimento": {
+      "finestra_deleghe": 30,
+      "soglia_esiti_percento": 80
+    },
+    "interruttore": {
+      "errori": 3,
+      "minuti": 30,
+      "pausa_minuti": 30
+    },
+    "rete_giu": {
+      "esiti": 3,
+      "minuti": 10,
+      "fornitori_min": 2
+    },
+    "inventario": {
+      "file": "~/.local/share/claudeberg/modelli/inventario.json",
+      "ping_txt": "~/.local/share/claudeberg/modelli/ping.txt",
+      "ping_sh": "scripts/ping_modelli.py",
+      "giorni_validita": 7,
+      "paralleli_ping": 4,
+      "pattern_invalido": "invalid model|not recognized|not supported|unknown model|does not exist|model_not_found"
+    },
+    "verificatore": {
+      "nota": "P11: cross-family verifier with --criteria FILE, text and code only and only without --verify; never frames or video.",
+      "categorie": [
+        "codice",
+        "documenti",
+        "copioni",
+        "email",
+        "esami",
+        "sintesi",
+        "dati",
+        "serie",
+        "ricerche",
+        "verifica"
+      ],
+      "ordine": [
+        [
+          "qwen-locale",
+          "alto"
+        ],
+        [
+          "gpt-6-luna",
+          "low"
+        ],
+        [
+          "gemini-hydrogen",
+          "low"
+        ]
+      ],
+      "max_caratteri": 40000
+    },
+    "formato_risposta": {
+      "predefinito": "RESPONSE FORMAT: final reply at most 300 words; code and long text go only in files, never pasted in chat; list modified files (one per line); no long recaps, no repeating the prompt.",
+      "codice": "For code: list modified files and test commands run with their outcome, one line each.",
+      "remotion": "For Remotion: list modified files, render or QA commands run, and output file paths.",
+      "3d": "For 3D: list scripts, .blend files or renders produced, and commands run.",
+      "documenti": "For documents: write the text to the target file; in chat state only its path, touched sections, and open doubts.",
+      "esami": "For exams: list any statements not verified against the official sources.",
+      "serie": "For batch jobs: full results in the output file (table or JSON); in chat report only counts and exceptions.",
+      "dati": "For data: full results in the output file; in chat report only key numbers and the method in one line.",
+      "verifica": "For verification: one-line verdict, then only issues found as a bullet list.",
+      "visione": "For vision: one-line verdict, then only issues found as a bullet list."
+    },
+    "righe_instrada": 12
+  },
+  "pannello": {
+    "inventario": null,
+    "script_versioni": null
+  }
+}

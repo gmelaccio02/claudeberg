@@ -1,0 +1,121 @@
+{
+  "_id": "opencode",
+  "_config_id": "opencode",
+  "_descrizione": "OpenCode CLI in headless 'opencode run' mode with JSONL output.",
+  "_piano": "BYOK (multi-provider API keys) or OpenCode Zen / Go",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "opencode"
+    ]
+  },
+  "_base_lambda": 1.5,
+  "_fonti": [
+    "https://opencode.ai/docs/cli/commands",
+    "https://github.com/anomalyco/opencode/issues/63916",
+    "https://github.com/anomalyco/opencode/issues/31084"
+  ],
+  "etichetta": "OpenCode CLI",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "opencode",
+    "run",
+    "--model",
+    "{modello}",
+    "--format",
+    "json",
+    "{prompt}"
+  ],
+  "env": {},
+  "parser": "jsonl",
+  "jsonl": {
+    "testo": [
+      "part.text",
+      "text",
+      "content",
+      "result"
+    ],
+    "filtro_tipo": {
+      "campo": "type",
+      "valori": [
+        "text",
+        "result"
+      ]
+    },
+    "uso_input": "part.tokens.input",
+    "uso_output": "part.tokens.output",
+    "errore": "error.message",
+    "json_unico": false
+  },
+  "modelli": {
+    "basso": "{modello}",
+    "medio": "{modello}",
+    "alto": "{modello}",
+    "massimo": "{modello}"
+  },
+  "livello_predefinito": "medio",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "errori"
+  },
+  "pattern_quota": "rate.?limit|quota|limit (reached|exceeded)|429|insufficient_quota",
+  "pattern_login": "not logged in|unauthenticated|invalid api key|401|missing api key",
+  "usa_per": "Multi-provider agentic coding via OpenCode CLI (cloud or local backends).",
+  "nota": "Headless 'opencode run' executes with non-interactive tool permissions per your OpenCode agent config (user-configurable; add --agent if you maintain a restricted agent profile). Replace '{modello}' with your provider/model-id (e.g. from 'opencode models'). Exact JSONL field paths should be verified against your installed OpenCode build. 'opencode stats --json' reports local statistics only, not remaining plan quotas (anomalyco/opencode#63916); quota relies on error detection. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "opencode-default",
+      "fornitore": "opencode",
+      "modello": "{modello}",
+      "costo": 2,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 2,
+        "3d": 2,
+        "ricerche": 2,
+        "dati": 3,
+        "email": 2,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 2,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — replace '{modello}' with provider/model-id and calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "opencode-default",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "opencode-default": {
+      "famiglia": "opencode",
+      "strumenti": true,
+      "visione": false,
+      "contesto_k": 128,
+      "peso": 1.0,
+      "velocita": 80
+    }
+  }
+}

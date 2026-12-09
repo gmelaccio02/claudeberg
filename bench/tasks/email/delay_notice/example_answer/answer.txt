@@ -1,0 +1,12 @@
+Subject: Shipping Update for Order #ORD-8841
+
+Dear Valued Customer,
+
+We are writing to let you know about a short delay affecting your order #ORD-8841. Originally scheduled to arrive on May 10, your shipment is now delayed by 4 business days and is expected to arrive on May 14 due to a routine warehouse inventory audit.
+
+We sincerely apologize for the inconvenience this delay may cause. As a gesture of appreciation for your patience, please enjoy a 15% discount on your next purchase by entering promo code SORRY15 at checkout.
+
+Your order remains our priority, and we will send updated tracking information as soon as it leaves our facility. If you have any questions or would like to adjust your delivery preferences, please reply directly to this message or reach our team at support@example.com.
+
+Best regards,
+Customer Support Team

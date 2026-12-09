@@ -1,0 +1,29 @@
+# Local configuration (commit only config.example.json)
+config.json
+config.json.bak*
+# Runtime data, logs, backups
+*.bak*
+*.log
+risultati/
+in-corso/
+piani/
+config-backup/
+registro.jsonl
+quote*.json
+quota-*.json
+locale/
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+# Local models and tool profiles
+*.gguf
+.claude-2/
+# OS
+.DS_Store
+# Synthetic demo data must be committed
+!examples/demo/registro.jsonl
+!examples/demo/quote.json
+graphify-out/

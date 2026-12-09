@@ -1,0 +1,8 @@
+{
+  "categoria": "sintesi",
+  "titolo": "Extract structured decisions and action items from meeting notes",
+  "prompt": "Read the meeting transcript below and reply with a valid JSON object (raw JSON or inside a ```json block). Do not create files. Required keys: 'decisions' (list of at least 3 concise strings describing the agreed decisions) and 'action_items' (list of objects each with keys 'owner', 'task', 'due_date' in YYYY-MM-DD format). Include all three owners (Alice, Bruno, Clara) and their exact due dates (2026-05-12, 2026-05-15, 2026-05-20).\n\nTranscript:\nAlice: Let's lock the v3.1 release scope. First, we agreed to ship the dark mode theme in v3.1 instead of waiting for v3.2.\nBruno: Confirmed. Second, we will freeze new API endpoints starting next week so QA has a stable target.\nClara: Sounds right. Also, let's switch the staging database to PostgreSQL 16 before running load tests.\nAlice: Great, all three decisions are final. For action items: I will publish the updated API freeze checklist by 2026-05-12.\nBruno: I will migrate the staging database to PostgreSQL 16 and verify backups by 2026-05-15.\nClara: I will run the full dark mode accessibility audit and share the report by 2026-05-20.",
+  "strumenti": false,
+  "timeout_s": 90,
+  "check": "check.py"
+}

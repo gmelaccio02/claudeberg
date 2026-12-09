@@ -1,0 +1,117 @@
+{
+  "_id": "cline",
+  "_config_id": "cline",
+  "_descrizione": "Cline CLI in non-interactive auto-approve (-y) mode with --json output.",
+  "_piano": "BYOK (multi-provider API keys) or Cline account",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "cline"
+    ]
+  },
+  "_base_lambda": 1.5,
+  "_fonti": [
+    "https://docs.cline.bot/cline-cli"
+  ],
+  "etichetta": "Cline CLI",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "cline",
+    "-y",
+    "--json",
+    "{prompt}"
+  ],
+  "env": {},
+  "parser": "jsonl",
+  "jsonl": {
+    "testo": [
+      "text",
+      "content",
+      "result",
+      "message.content"
+    ],
+    "filtro_tipo": {
+      "campo": "type",
+      "valori": [
+        "say",
+        "result",
+        "assistant"
+      ]
+    },
+    "uso_input": "usage.input_tokens",
+    "uso_output": "usage.output_tokens",
+    "errore": "error",
+    "json_unico": false
+  },
+  "modelli": {
+    "basso": "{modello}",
+    "medio": "{modello}",
+    "alto": "{modello}",
+    "massimo": "{modello}"
+  },
+  "livello_predefinito": "medio",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "errori"
+  },
+  "pattern_quota": "rate.?limit|quota|insufficient_quota|429|credit|limit (reached|exceeded)",
+  "pattern_login": "not logged in|unauthenticated|invalid api key|401|authentication",
+  "usa_per": "Autonomous coding and repository tasks via Cline CLI.",
+  "nota": "Includes -y for unattended auto-approval (user-configurable; remove for interactive confirmation). Model selection is managed by your Cline profile (add model flag if supported by your version — verify with 'cline --help'; '{modello}' is left for user configuration). Exact --json field paths and any dedicated quota CLI command are unverified in primary sources; quota uses error detection. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "cline-default",
+      "fornitore": "cline",
+      "modello": "{modello}",
+      "costo": 2,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 3,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 2,
+        "3d": 2,
+        "ricerche": 2,
+        "dati": 3,
+        "email": 2,
+        "esami": 2,
+        "serie": 3,
+        "verifica": 3,
+        "visione": 2,
+        "sintesi": 3
+      },
+      "nota": "Conservative initial scores (uncalibrated) — configure your Cline model and calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "cline-default",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "cline-default": {
+      "famiglia": "cline",
+      "strumenti": true,
+      "visione": false,
+      "contesto_k": 128,
+      "peso": 1.0,
+      "velocita": 80
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "_id": "aider",
+  "_config_id": "aider",
+  "_descrizione": "Aider CLI in non-interactive --message mode with --yes-always and --no-auto-commits (plain text output).",
+  "_piano": "BYOK (API keys for 100+ providers via LiteLLM or local models)",
+  "_windows": "nativo",
+  "_rileva": {
+    "comandi": [
+      "aider"
+    ]
+  },
+  "_base_lambda": 1.5,
+  "_fonti": [
+    "https://aider.chat/docs/scripting.html",
+    "https://aider.chat/docs/config/options.html",
+    "https://aider.chat/HISTORY.html"
+  ],
+  "etichetta": "Aider CLI (BYOK)",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "aider",
+    "--model",
+    "{modello}",
+    "--yes-always",
+    "--no-auto-commits",
+    "--message",
+    "{prompt}"
+  ],
+  "env": {},
+  "parser": "testo",
+  "modelli": {
+    "basso": "{modello}",
+    "medio": "{modello}",
+    "alto": "{modello}",
+    "massimo": "{modello}"
+  },
+  "livello_predefinito": "medio",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto",
+    "massimo"
+  ],
+  "quota": {
+    "metodo": "errori"
+  },
+  "pattern_quota": "rate.?limit|quota|insufficient_quota|429|credit balance|limit (reached|exceeded)",
+  "pattern_login": "api.?key|authentication|unauthorized|401|invalid_api_key",
+  "usa_per": "Git-aware code editing with any BYOK API key or local Ollama/OpenAI endpoint.",
+  "nota": "Includes --yes-always (auto-confirm prompts) and --no-auto-commits (so the director controls git commits); both flags are user-configurable. Replace '{modello}' with LiteLLM/Aider model identifiers (e.g. 'anthropic/...', 'openai/...', 'ollama_chat/...'). Plain text output only (no JSON output mode documented). BYOK provider without built-in subscription quotas; relies on error detection. Initial routing scores are conservative — calibrate with 'regista bench'.",
+  "_profili": [
+    {
+      "id": "aider-default",
+      "fornitore": "aider",
+      "modello": "{modello}",
+      "costo": 2,
+      "effort": {
+        "facile": "low",
+        "media": "medium",
+        "difficile": "high"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 2,
+        "copioni": 2,
+        "codice": 3,
+        "remotion": 2,
+        "3d": 2,
+        "ricerche": 2,
+        "dati": 2,
+        "email": 2,
+        "esami": 2,
+        "serie": 2,
+        "verifica": 3,
+        "visione": 2,
+        "sintesi": 2
+      },
+      "nota": "Conservative initial scores (uncalibrated) — replace '{modello}' with your BYOK model and calibrate with 'regista bench'."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "aider-default",
+      "effort": [
+        "low",
+        "medium",
+        "high"
+      ]
+    }
+  ],
+  "_capacita": {
+    "aider-default": {
+      "famiglia": "aider",
+      "strumenti": true,
+      "visione": false,
+      "contesto_k": 128,
+      "peso": 1.0,
+      "velocita": 80
+    }
+  }
+}

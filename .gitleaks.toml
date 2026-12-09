@@ -1,0 +1,8 @@
+# Extends the default rules; allowlists panel form field identifiers (not secrets).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Panel i18n/form keys such as errKey: \"rt_...\" are UI identifiers, not credentials"
+regexTarget = "line"
+regexes = ['''errKey:\s*"[a-z0-9_.\-]+"''']

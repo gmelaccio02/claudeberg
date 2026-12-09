@@ -1,0 +1,28 @@
+{
+  "_descrizione": "Full multi-provider reference configuration reproducing config.example.json (AGY Gemini, AGY Claude, Claude Code primary + optional second account, Codex, and managed local llama.cpp).",
+  "fornitori": [
+    "agy-gemini",
+    "agy-claude",
+    "claude-code",
+    "claude-code-second-account",
+    "codex",
+    "local-llamacpp"
+  ],
+  "catena": [
+    "agy-gemini",
+    "agy-claude",
+    "claude-code",
+    "claude-code-second-account"
+  ],
+  "regista": {
+    "host": "claude-code"
+  },
+  "riserve": {
+    "finestra": "weekly",
+    "percento": {
+      "claude-code": 25,
+      "claude-code-second-account": 25
+    }
+  },
+  "note": "Best for power users with multiple subscriptions who want the full reference setup from config.example.json (shadow-price routing across quota buckets, cross-family verification, and local GGUF fallback). Drop 'claude-code-second-account' if you only have a single Claude account."
+}

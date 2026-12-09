@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Worker wrapper: selects the model+effort arm with minimum expected cost E[C]
+# and falls back on quota exhaustion, inactivity, or failed verification.
+# Usage: operaio-agy "task" --categoria C --rubrica A,D,R --cwd DIR [options]
+#        worker "task" --category C --rubric A,D,R --cwd DIR [options]
+#        cat file | operaio-agy "instructions" - --category C --rubric A,D,R --cwd DIR
+# Preview choice without running: regista route --category C --rubric A,D,R
+set -euo pipefail
+if [ "$#" -lt 1 ]; then
+  echo "Uso / Usage: $(basename "$0") \"compito\" [-] --categoria/--category C --rubrica/--rubric A,D,R --cwd DIR [opzioni]" >&2
+  exit 2
+fi
+_resolve() {
+  readlink -f "$1" 2>/dev/null || python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$1"
+}
+ROOT_DIR="$(cd "$(dirname "$(_resolve "$0")")/.." && pwd)"
+P="$1"
+shift
+if [ "${1:-}" = "-" ]; then
+  shift
+  exec "$ROOT_DIR/bin/regista" esegui "$P" --stdin "$@"
+fi
+exec "$ROOT_DIR/bin/regista" esegui "$P" "$@"

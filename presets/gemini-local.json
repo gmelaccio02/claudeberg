@@ -1,0 +1,21 @@
+{
+  "_descrizione": "Google Antigravity (Gemini Models) paired with a local Ollama server for zero-cost text tasks.",
+  "fornitori": [
+    "agy-gemini",
+    "ollama"
+  ],
+  "catena": [
+    "ollama",
+    "agy-gemini"
+  ],
+  "regista": {
+    "host": "agy"
+  },
+  "riserve": {
+    "finestra": "weekly",
+    "percento": {
+      "agy-gemini": 15
+    }
+  },
+  "note": "Best for Google AI / Antigravity users with a local machine running Ollama. Ollama handles closed text, classification, and synthesis at zero quota cost; AGY Gemini handles tool-based coding, vision, and long-context work while keeping a 15% reserve for the director."
+}

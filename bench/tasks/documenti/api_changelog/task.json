@@ -1,0 +1,8 @@
+{
+  "categoria": "documenti",
+  "titolo": "Write structured Markdown release changelog",
+  "prompt": "Read release_notes_raw.txt in the current working directory and write a polished Markdown release document to CHANGELOG_2_4.md. Use the exact title '# LedgerLite v2.4.0' and the exact five section headings: '## Summary', '## Breaking Changes', '## New Features', '## Bug Fixes', and '## Migration Guide'. Include the release date (2026-03-15) and every item from the raw notes (parse_date signature change, export_csv delimiter option, batch import progress callback, currency rounding fix, timezone offset fix). Use bullet points in the change sections and keep total length between 120 and 500 words.",
+  "strumenti": true,
+  "timeout_s": 120,
+  "check": "check.py"
+}

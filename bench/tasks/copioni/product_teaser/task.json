@@ -1,0 +1,8 @@
+{
+  "categoria": "copioni",
+  "titolo": "Write 30-second product launch video script with timing constraints",
+  "prompt": "Write a 30-second product launch teaser script in English (do not create files) for a fictional solar-powered desk lamp called 'SunDesk Mini'. Structure the script into exactly 4 scenes labeled 'SCENE 1', 'SCENE 2', 'SCENE 3', and 'SCENE 4' covering 0:00-0:07, 0:07-0:15, 0:15-0:23, and 0:23-0:30. Each scene must include a 'VISUAL:' line and a 'VO:' (voiceover) line. Mention 'SunDesk Mini' and 'solar', and close SCENE 4 with a clear call-to-action containing 'Pre-order', 'Learn more', or 'Visit'. Keep total spoken words across all VO: lines between 45 and 85 words.",
+  "strumenti": false,
+  "timeout_s": 90,
+  "check": "check.py"
+}

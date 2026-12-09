@@ -1,0 +1,10 @@
+```json
+{
+  "rate_a": 0.06,
+  "rate_b": 0.078,
+  "absolute_lift": 0.018,
+  "relative_lift_pct": 30.0,
+  "winner": "B",
+  "z_score": 2.25
+}
+```

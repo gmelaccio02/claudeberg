@@ -1,0 +1,96 @@
+{
+  "_id": "local-llamacpp",
+  "_config_id": "locale-qwen",
+  "_descrizione": "Managed local llama.cpp wrapper (qwen-locale) with automatic two-model switching (4B/9B GGUF); maps to config id 'locale-qwen'.",
+  "_piano": "Free (local hardware via llama.cpp)",
+  "_windows": "wsl",
+  "_rileva": {
+    "comandi": [
+      "qwen-locale",
+      "llama-server"
+    ]
+  },
+  "_base_lambda": 0,
+  "_fonti": [
+    "https://github.com/ggml-org/llama.cpp",
+    "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+  ],
+  "etichetta": "Local - managed llama.cpp (Qwen 4B + 9B, free)",
+  "tipo": "cli",
+  "attivo": true,
+  "comando": [
+    "qwen-locale",
+    "{prompt}",
+    "--livello",
+    "{modello}"
+  ],
+  "env": {},
+  "parser": "testo",
+  "modelli": {
+    "basso": "basso",
+    "medio": "medio",
+    "alto": "alto",
+    "massimo": "massimo"
+  },
+  "livello_predefinito": "basso",
+  "livelli_ammessi": [
+    "basso",
+    "medio",
+    "alto"
+  ],
+  "quota": {
+    "metodo": "locale"
+  },
+  "pattern_quota": "a^",
+  "pattern_login": "a^",
+  "usa_per": "Local Qwen3.5-4B (always available even during heavy renders) + Qwen3.5-9B for high levels when free RAM >= 50%. Closed text tasks only: no tools available (returns NON_POSSO if files/web/commands are needed).",
+  "nota": "Managed wrapper around llama-server configured via config.locale. Runs natively on macOS/Linux; supported on Windows via WSL (for native Windows HTTP access to llama-server, use the 'llamacpp-server' OpenAI-compatible template instead).",
+  "_profili": [
+    {
+      "id": "qwen-locale",
+      "fornitore": "locale-qwen",
+      "modello": "{effort}",
+      "costo": 0,
+      "effort": {
+        "facile": "basso",
+        "media": "alto"
+      },
+      "attivo": true,
+      "punteggi": {
+        "documenti": 2,
+        "copioni": 2,
+        "codice": 2,
+        "remotion": 1,
+        "3d": 1,
+        "ricerche": 2,
+        "dati": 2,
+        "email": 3,
+        "esami": 2,
+        "serie": 4,
+        "verifica": 3,
+        "sintesi": 3
+      },
+      "nota": "Free local model without tools (no files/web/commands; returns NON_POSSO). Short closed tasks; vision unavailable without mmproj."
+    }
+  ],
+  "_bracci": [
+    {
+      "id": "qwen-locale",
+      "effort": [
+        "basso",
+        "alto"
+      ]
+    }
+  ],
+  "_capacita": {
+    "qwen-locale": {
+      "famiglia": "qwen",
+      "strumenti": false,
+      "visione": false,
+      "contesto_k": 20,
+      "peso": 0,
+      "velocita": 25,
+      "effort_cambia_modello": true
+    }
+  }
+}

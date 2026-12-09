@@ -1,0 +1,8 @@
+{
+  "categoria": "verifica",
+  "titolo": "Identify three defects in a Python module without modifying it",
+  "prompt": "Inspect inventory.py in the current working directory. Do NOT modify inventory.py. Identify the three software defects across its functions and write audit.json in the current directory with the exact structure: {\"file\": \"inventory.py\", \"defects\": [{\"function\": \"<function_name>\", \"severity\": \"high|medium|low\", \"description\": \"<concise explanation>\"}]}. Cover every defective function.",
+  "strumenti": true,
+  "timeout_s": 120,
+  "check": "check.py"
+}

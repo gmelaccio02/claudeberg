@@ -1,0 +1,8 @@
+{
+  "categoria": "codice",
+  "titolo": "Implement URL slugify library and CLI",
+  "prompt": "Implement slugify(text, max_length=None) and a CLI entrypoint in slugify.py in the current working directory using only the Python standard library. Behavior of slugify(text, max_length=None): normalize Unicode accents to ASCII using NFKD, convert to lowercase, replace any sequence of non-alphanumeric ASCII characters with a single '-', strip leading and trailing '-', and if max_length is a positive integer truncate to at most max_length characters and strip any trailing '-'. CLI usage: accept text positional argument (or --stdin to read from stdin) and optional --max-length N, printing the resulting slug to stdout.",
+  "strumenti": true,
+  "timeout_s": 120,
+  "check": "check.py"
+}

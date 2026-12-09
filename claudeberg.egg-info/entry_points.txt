@@ -1,0 +1,6 @@
+[console_scripts]
+operaio-agy = scripts._cli:main_operaio
+qwen-locale = scripts._cli:main_qwen_locale
+regista = scripts._cli:main_regista
+regista-promemoria = scripts._cli:main_promemoria
+worker = scripts._cli:main_worker
