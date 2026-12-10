@@ -64,17 +64,23 @@ A tour of every tab is in **[docs/panel.md](docs/panel.md)**.
 ## How it decides
 
 ```mermaid
-flowchart LR
-  T["Task + rubric<br/>openness · domain · risk"] --> F["Hard filters<br/>tools · vision · context · quota · circuit breaker"]
-  F --> Q["q per arm<br/>Beta prior + learned outcomes"]
-  F --> L["λ per subscription<br/>scarcity × burn rate × reserves"]
-  Q --> E["E[C] = C1 + verify + (1−q)·redo"]
-  L --> E
-  E --> S{"min E[C] with q ≥ q_min"}
-  S --> W["Worker runs"]
-  W --> V{"--verify /<br/>--criteria"}
-  V -- pass --> D["Done + outcome logged"]
-  V -- fail --> C["Cascade to a stronger arm"] --> W
+flowchart TB
+  subgraph choose["1 · Choose"]
+    direction LR
+    T["Task + rubric<br/>openness · domain · risk"] --> F["Hard filters<br/>tools · vision · context<br/>quota · circuit breaker"]
+    F --> Q["q per arm<br/>Beta prior + outcomes"]
+    F --> L["λ per subscription<br/>scarcity × burn × reserves"]
+    Q --> E["E[C] = C1 + verify<br/>+ (1−q)·redo"]
+    L --> E
+    E --> S["min E[C]<br/>with q ≥ q_min"]
+  end
+  subgraph run["2 · Run and verify"]
+    direction LR
+    W["Worker runs"] --> V{"--verify /<br/>--criteria"}
+    V -- pass --> D["Done + outcome logged"]
+    V -- fail --> C["Cascade to a stronger arm"] --> W
+  end
+  choose --> run
 ```
 
 All formulas, defaults and a step-by-step numeric example are in **[docs/routing.md](docs/routing.md)**.
