@@ -12,9 +12,8 @@ Please **do not** open a public GitHub issue for security vulnerabilities.
 
 Instead, report vulnerabilities privately through **GitHub Private Vulnerability Reporting** on this repository:
 
-1. Open the repository's **Security** tab.
-2. Click **Report a vulnerability** (under **Advisories**).
-3. Include a clear description, reproduction steps or proof of concept, affected files/versions, and suggested mitigation if available.
+1. Open the [private vulnerability report form](https://github.com/gmelaccio02/claudeberg/security/advisories/new) (or go to the **Security** tab and click **Report a vulnerability**).
+2. Include a clear description, reproduction steps or proof of concept, affected files/versions, and suggested mitigation if available.
 
 We aim to acknowledge reports within 5 business days and coordinate a fix before public disclosure.
 
