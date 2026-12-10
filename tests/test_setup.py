@@ -377,7 +377,7 @@ def test_browser_login_discovery_and_missing_message(temp_home, tmp_path, monkey
     out_dry = capsys.readouterr().out
     assert rc_dry == 0
     assert "playwright-claudeberg-agy" in out_dry
-    assert "https://example.com" in out_dry
+    assert out_dry.split()[-1].strip("'\"") == "https://example.com"
 
 
 def test_agent_templates_have_valid_frontmatter():

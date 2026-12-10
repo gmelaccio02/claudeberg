@@ -6,7 +6,6 @@ import http.client
 import importlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -309,9 +308,10 @@ def test_panel_fase2_html_neutral_labels_and_routing_tab(tmp_path):
     assert "<script src=" not in html.lower()
 
     if shutil.which("node") is not None:
-        m_script = re.search(r"<script>([\s\S]*?)</script>", html)
-        assert m_script is not None
+        # pannello.html ships exactly one inline script block
+        assert html.count("<script>") == html.count("</script>") == 1
+        script_js = html.split("<script>", 1)[1].split("</script>", 1)[0]
         js_file = tmp_path / "fase2.js"
-        js_file.write_text(m_script.group(1), encoding="utf-8")
+        js_file.write_text(script_js, encoding="utf-8")
         chk = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True, check=False)
         assert chk.returncode == 0, chk.stderr

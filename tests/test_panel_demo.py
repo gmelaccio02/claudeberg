@@ -190,9 +190,10 @@ def test_panel_js_syntax_i18n_keys_and_no_forbidden_words(tmp_path):
         assert word.lower() not in html.lower(), "forbidden word %r found in pannello.html" % word
         assert word.lower() not in server_src.lower(), "forbidden word %r found in pannello_server.py" % word
 
-    m_script = re.search(r"<script>([\s\S]*?)</script>", html)
-    assert m_script is not None
-    js = m_script.group(1)
+    # pannello.html ships exactly one inline script block
+    assert html.count("<script>") == html.count("</script>") == 1
+    script_js = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    js = script_js
 
     js_file = tmp_path / "pannello_extracted.js"
     js_file.write_text(js, encoding="utf-8")

@@ -185,9 +185,10 @@ def test_pannello_html_bugfixes_and_provider_duplicate_delete_validation(isolate
     if shutil.which("node") is None:
         return
 
-    m_script = re.search(r"<script>([\s\S]*?)</script>", html)
-    assert m_script is not None
-    script_src = m_script.group(1)
+    # pannello.html ships exactly one inline script block
+    assert html.count("<script>") == html.count("</script>") == 1
+    script_js = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    script_src = script_js
 
     # Extract the IIFE, skip bootstrap network calls, and run duplicate/delete/esecuzione simulations in Node.
     harness = r"""
