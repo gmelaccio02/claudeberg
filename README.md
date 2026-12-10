@@ -65,16 +65,16 @@ A tour of every tab is in **[docs/panel.md](docs/panel.md)**.
 
 ```mermaid
 flowchart LR
-  T[Task + rubric<br/>openness · domain · risk] --> F[Hard filters<br/>tools · vision · context · quota · circuit breaker]
-  F --> Q[q per arm<br/>Beta prior + learned outcomes]
-  F --> L[λ per subscription<br/>scarcity × burn rate × reserves]
-  Q --> E[E&#91;C&#93; = C1 + verify + (1−q)·redo]
+  T["Task + rubric<br/>openness · domain · risk"] --> F["Hard filters<br/>tools · vision · context · quota · circuit breaker"]
+  F --> Q["q per arm<br/>Beta prior + learned outcomes"]
+  F --> L["λ per subscription<br/>scarcity × burn rate × reserves"]
+  Q --> E["E[C] = C1 + verify + (1−q)·redo"]
   L --> E
-  E --> S{min E&#91;C&#93; with q ≥ q_min}
-  S --> W[Worker runs]
-  W --> V{--verify / --criteria}
-  V -- pass --> D[Done + outcome logged]
-  V -- fail --> C[Cascade to a stronger arm] --> W
+  E --> S{"min E[C] with q ≥ q_min"}
+  S --> W["Worker runs"]
+  W --> V{"--verify /<br/>--criteria"}
+  V -- pass --> D["Done + outcome logged"]
+  V -- fail --> C["Cascade to a stronger arm"] --> W
 ```
 
 All formulas, defaults and a step-by-step numeric example are in **[docs/routing.md](docs/routing.md)**.
