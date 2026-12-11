@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `regista stato` / `route` no longer print empty fragments ("(ripr. )", blank quota, empty shadow-price line).
 - `regista.py` and `qwen_locale.py` resolve the skill root the same way, so symlinked installs read the same config.
 - `claudeberg.egg-info/` is no longer tracked.
+- On Windows the panel binds its port exclusively (`SO_EXCLUSIVEADDRUSE` instead of `SO_REUSEADDR`), so a second panel on a busy port is detected instead of silently sharing it.
 
 ### Added
 - Local preference: among arms meeting `q_min`, a zero-cost local arm within `instradamento.preferenza_locale.margine` (default 10%) of the best expected cost is chosen.

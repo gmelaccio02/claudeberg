@@ -34,6 +34,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -489,11 +490,18 @@ def _elenco_backup(bdir):
 
 class _ServerPannello(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # Su Windows SO_REUSEADDR permette di legarsi a una porta gia' in ascolto:
+    # li' serve l'uso esclusivo, altrimenti un secondo pannello parte senza errore.
+    allow_reuse_address = os.name != "nt"
     demo_mode = False
     demo_dir = None
     config_path = None
     demo_locale_acceso = True
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def chiudi_demo(self):
         d = getattr(self, "demo_dir", None)
