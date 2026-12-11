@@ -142,6 +142,25 @@ def home():
     return os.path.expanduser("~")
 
 
+def cartella_script(file):
+    """Cartella degli script come l'ha invocata l'utente: abspath, NON realpath.
+
+    Con un'installazione a symlink (es. ~/.claude/skills/<skill>/scripts -> repo/scripts) la
+    radice resta quella dell'installazione, cosi' regista e qwen-locale leggono lo stesso config.json.
+    """
+    return os.path.dirname(os.path.abspath(file))
+
+
+def radice_skill(file):
+    """Radice della skill (genitore della cartella degli script), con la stessa regola di cartella_script."""
+    return os.path.dirname(cartella_script(file))
+
+
+def percorso_config(file):
+    """Config attivo: REGISTA_CONFIG se impostata, altrimenti <radice_skill>/config.json."""
+    return os.environ.get("REGISTA_CONFIG") or os.path.join(radice_skill(file), "config.json")
+
+
 def espandi(path):
     """Espande variabili d'ambiente e '~' (usando home() su Windows per rispettare USERPROFILE)."""
     if not isinstance(path, str):

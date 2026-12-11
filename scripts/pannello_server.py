@@ -33,6 +33,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -1282,15 +1283,109 @@ def crea_server(porta=8765, demo=False, token=None):
     return srv
 
 
-def avvia(porta=8765, apri_browser=True, demo=False):
-    srv = crea_server(porta=porta, demo=demo)
+_ERRNO_PORTA_OCCUPATA = {48, 98, 10048, 10013}  # EADDRINUSE macOS/Linux, WSAEADDRINUSE/WSAEACCES
+
+
+def _porta_occupata(exc):
+    import errno
+    return isinstance(exc, OSError) and (exc.errno == errno.EADDRINUSE or exc.errno in _ERRNO_PORTA_OCCUPATA
+                                         or getattr(exc, "winerror", None) in _ERRNO_PORTA_OCCUPATA)
+
+
+def percorso_token(porta, cfg=None):
+    """File runtime privato (0600) con il token URL del pannello vero in ascolto su <porta>."""
+    try:
+        cfg = cfg if cfg is not None else R.carica_config()
+        d = R.cartella_dati(cfg)
+    except Exception:  # noqa: BLE001  config assente o illeggibile: cartella dati predefinita
+        d = os.path.expanduser("~/.local/share/regista")
+        if P is not None:
+            P.assicura_dir_privata(d)
+        else:
+            os.makedirs(d, mode=0o700, exist_ok=True)
+    return os.path.join(d, "pannello-%d.token" % int(porta))
+
+
+def _scrivi_token(path, token):
+    if P is not None:
+        P.scrivi_atomico(path, token + "\n", mode=0o600)
+    else:  # pragma: no cover
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(token + "\n")
+
+
+def _leggi_token(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def token_funziona(porta, token, timeout=5.0):
+    """True se il pannello in ascolto su 127.0.0.1:<porta> accetta il token (GET autenticata)."""
+    if not token:
+        return False
+    import urllib.request
+    req = urllib.request.Request("http://127.0.0.1:%d/api/backup" % int(porta),
+                                 headers={"X-Regista-Token": token})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            return r.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _apri_browser(url):
+    try:
+        webbrowser.open(url)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def avvia(porta=8765, apri_browser=True, demo=False, token_path=None):
+    """Avvia il pannello. Ritorna il codice di uscita (0 ok, 2 porta occupata da altro)."""
+    t = R.t
+    try:
+        srv = crea_server(porta=porta, demo=demo)
+    except OSError as e:
+        if not _porta_occupata(e):
+            raise
+        tp = token_path or percorso_token(porta)
+        tok = "" if demo else _leggi_token(tp)
+        if tok and token_funziona(porta, tok):
+            url = "http://127.0.0.1:%d/#t=%s" % (porta, tok)
+            print(t("panel.already_running", url=url), flush=True)
+            if apri_browser:
+                _apri_browser(url)
+            return 0
+        sys.stderr.write(t("panel.port_busy", porta=porta))
+        sys.stderr.flush()
+        return 2
     url = "http://127.0.0.1:%d/#t=%s" % (srv.server_port, srv.regista_token)
+    tp = None
+    if not demo:
+        tp = token_path or percorso_token(srv.server_port)
+        try:
+            _scrivi_token(tp, srv.regista_token)
+        except OSError:
+            tp = None
     if demo:
         print("Director panel (DEMO) at %s (Ctrl+C to stop)" % url, flush=True)
     else:
         print("Director panel at %s (Ctrl+C to stop)" % url, flush=True)
     if apri_browser:
-        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.5, lambda: _apri_browser(url)).start()
+    term_prec = None
+    if tp and threading.current_thread() is threading.main_thread() and hasattr(signal, "SIGTERM"):
+        def _su_term(_s, _f):
+            raise KeyboardInterrupt
+        try:
+            term_prec = signal.signal(signal.SIGTERM, _su_term)  # chiusura pulita: rimuove il file token
+        except (ValueError, OSError):
+            pass
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -1298,6 +1393,17 @@ def avvia(porta=8765, apri_browser=True, demo=False):
     finally:
         srv.server_close()
         srv.chiudi_demo()
+        if term_prec is not None:
+            try:
+                signal.signal(signal.SIGTERM, term_prec)
+            except (ValueError, OSError):
+                pass
+        if tp and _leggi_token(tp) == srv.regista_token:
+            try:
+                os.remove(tp)
+            except OSError:
+                pass
+    return 0
 
 
 if __name__ == "__main__":
@@ -1310,4 +1416,4 @@ if __name__ == "__main__":
     arg = ap.parse_args()
     if not 1024 <= arg.porta <= 65535:
         ap.error("invalid port: use a number between 1024 and 65535")
-    avvia(arg.porta, not arg.no_browser, demo=arg.demo)
+    sys.exit(avvia(arg.porta, not arg.no_browser, demo=arg.demo))

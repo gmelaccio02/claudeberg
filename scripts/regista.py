@@ -55,18 +55,20 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-QUI = os.path.dirname(os.path.abspath(__file__))
+QUI = os.path.dirname(os.path.abspath(__file__))  # bootstrap; stessa regola di PLAT.cartella_script
 if QUI not in sys.path:
     sys.path.insert(0, QUI)
 import _i18n as I18N  # noqa: E402
 import _piattaforma as PLAT  # noqa: E402  (primitive multipiattaforma: lock, processi, percorsi)
 
+QUI = PLAT.cartella_script(__file__)
+
 t = I18N.t
 
 PLAT.console_utf8()
-RADICE = os.path.dirname(QUI)
+RADICE = PLAT.radice_skill(__file__)
 CONFIG_ESEMPIO = os.path.join(RADICE, "config.example.json")
-CONFIG = os.environ.get("REGISTA_CONFIG") or os.path.join(RADICE, "config.json")
+CONFIG = PLAT.percorso_config(__file__)
 _RE_NOME_SICURO = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _RE_ISO_SHIFT = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\b")
 _RE_ENV_VAR = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -1814,13 +1816,7 @@ def _stampa_piano(piano, tutti=False, stream=None, cfg_righe=None):
         extra="" if piano["p7"] else t("regista.plan_p7_expl_off"),
     ), file=out)
     usati = sorted({c["fornitore"] for c in piano["candidati"]})
-    lam_items = " | ".join(
-        "%s %.2f%s" % (f, piano["lambda"][f]["lambda"], " [" + ", ".join(
-            "%s R%.0f H%.0f B%s s%.2f%s" % (w, x["R"], x["H"], x["B"], x["sigma"],
-                                            t("regista.plan_lambda_res", res=x["riserva"]) if x["riserva"] else "")
-            for w, x in piano["lambda"][f]["finestre"].items()) + "]" if piano["lambda"][f]["finestre"] else "")
-        for f in usati
-    )
+    lam_items = riga_lambda(piano["lambda"], usati)
     print(t("regista.plan_lambda_hdr", items=lam_items), file=out)
     for av in piano["avvisi"]:
         print(t("common.warning_prefix", msg=av), file=out)
@@ -1838,6 +1834,8 @@ def _stampa_piano(piano, tutti=False, stream=None, cfg_righe=None):
             note.append(t("regista.plan_chosen_tag", mode=_lbl_val("mode", piano["modo"])))
         elif c is piano["sicuro"]:
             note.append(t("regista.plan_safe_tag"))
+        if c.get("preferenza_locale"):
+            note.append(t("regista.plan_local_pref_tag"))
         if not c["ammesso"]:
             note.append(c.get("nota") or t("regista.plan_below_qmin"))
         print("%2d  %-24s %-17s %5s %6.1f = %6.1f + %5.1f + %5.1f + %4.0f  %5.2f  %s" % (
@@ -1861,6 +1859,55 @@ def _stampa_piano(piano, tutti=False, stream=None, cfg_righe=None):
         excl_txt = " | ".join("%s: %s" % (m, ", ".join(ks if tutti else ks[:4]) + (
             "" if tutti or len(ks) <= 4 else " +%d" % (len(ks) - 4))) for m, ks in per.items())
         print(t("regista.plan_excluded", items=excl_txt), file=out)
+
+
+def riga_lambda(lam, fornitori):
+    """Voci della riga Lambda (R3: 'none' se vuota; Q2: fonte di B e pavimento di scarsita')."""
+    voci = []
+    for f in fornitori:
+        if f not in lam:
+            continue
+        fin = lam[f].get("finestre") or {}
+        parti = []
+        for w, x in fin.items():
+            tipo = x.get("tipo_B")
+            src = {"storia": " " + t("estensioni.burn_short_storia"),
+                   "deleghe": " " + t("estensioni.burn_short_deleghe"),
+                   "neutro": " " + t("estensioni.burn_short_neutro")}.get(tipo, "")
+            parti.append("%s R%.0f H%.0f B%s%s s%.2f%s%s" % (
+                w, x["R"], x["H"], x["B"], src, x["sigma"],
+                t("regista.plan_scarcity_tag") if x.get("scarsita") else "",
+                t("regista.plan_lambda_res", res=x["riserva"]) if x.get("riserva") else ""))
+        voci.append("%s %.2f%s" % (f, lam[f]["lambda"], (" [" + ", ".join(parti) + "]") if parti else ""))
+    return " | ".join(voci) if voci else t("regista.plan_lambda_none")
+
+
+def fmt_quota_finestra(w, x):
+    """R3: '5h 40% (resets 12-11 18:00)'; senza ripristino noto niente parentesi; quota ignota = '?'."""
+    rem = x.get("rimanente") if isinstance(x, dict) else None
+    rem_s = rem if _e_num(rem) else "?"
+    rip = ((x.get("ripristino") if isinstance(x, dict) else None) or "")[5:16].replace("T", " ")
+    if rip:
+        return t("regista.quota_win_fmt", win=w, rem=rem_s, date=rip)
+    return t("regista.quota_win_fmt_noreset", win=w, rem=rem_s)
+
+
+def abilita_temporanei(cfg, fornitore=None, consenti=False, env=None):
+    """R2: attiva SOLO in memoria i fornitori di REGISTA_ENABLE=prov1,prov2 e, con --allow-disabled, quello
+    richiesto. Il config su disco non cambia. Ritorna il messaggio d'errore se il fornitore richiesto resta
+    disattivato, altrimenti None."""
+    env = os.environ if env is None else env
+    nomi = {x.strip() for x in (env.get("REGISTA_ENABLE") or "").split(",") if x.strip()}
+    if consenti and fornitore:
+        nomi.add(fornitore)
+    for n in nomi:
+        f = (cfg.get("fornitori") or {}).get(n)
+        if isinstance(f, dict) and not f.get("attivo", True):
+            f["attivo"] = True
+    f = (cfg.get("fornitori") or {}).get(fornitore) if fornitore else None
+    if isinstance(f, dict) and not f.get("attivo", True):
+        return t("regista.provider_disabled_explicit", prov=fornitore)
+    return None
 
 
 def _percorso_config_demo():
@@ -1918,6 +1965,10 @@ def _cmd_instrada_con_cfg(a, cfg, demo=False):
     categorie = (cfg.get("profili") or {}).get("categorie", {})
     if a.categoria not in categorie:
         print(t("common.unknown_category", name=a.categoria, valid=", ".join(categorie)), file=sys.stderr)
+        return 2
+    err = abilita_temporanei(cfg, a.fornitore, getattr(a, "consenti_disattivati", False))
+    if err:
+        print(err, file=sys.stderr)
         return 2
     X = _x()
     if not X.instradamento_attivo(cfg):
@@ -2046,6 +2097,10 @@ def cmd_esegui(a):
         return 2
     if a.fornitore and a.fornitore not in cfg["fornitori"]:
         print(t("common.unknown_provider", name=a.fornitore, valid=", ".join(cfg["fornitori"])), file=sys.stderr)
+        return 2
+    err = abilita_temporanei(cfg, a.fornitore, getattr(a, "consenti_disattivati", False))
+    if err:
+        print(err, file=sys.stderr)
         return 2
     if a.tipo and a.tipo != "predefinita":
         catene_cfg = cfg.get("catene") or {}
@@ -2560,14 +2615,12 @@ def descrivi_fornitori(cfg, stato):
         elif q_cfg.get("metodo") == "locale":
             q = t("regista.quota_local")
         elif v.get("finestre"):
-            q = " | ".join(
-                t("regista.quota_win_fmt", win=w, rem=x["rimanente"],
-                  date=(x["ripristino"] or "")[5:16].replace("T", " "))
-                for w, x in v["finestre"].items()
-            )
+            q = " | ".join(fmt_quota_finestra(w, x) for w, x in v["finestre"].items())
         elif v.get("rimanente") is not None:
             rip = (v.get("ripristino") or "")[5:16].replace("T", " ")
             q = "%s%%%s" % (v["rimanente"], t("regista.quota_single_reset", date=rip) if rip else "")
+        if not q:
+            q = t("regista.quota_unknown")
         righe.append({"fornitore": nome, "disponibile": ok, "motivo": perche, "quote": q,
                       "in_catena": nome in cfg["catena"]})
     return righe
@@ -3997,6 +4050,8 @@ def _argomenti_instradamento(p):
                    help=t("regista.help_role"))
     p.add_argument("--verify", "--verifica", dest="verifica", help=t("regista.help_verify"))
     p.add_argument("--criteria", "--criteri", dest="criteri", help=t("regista.help_criteria"))
+    p.add_argument("--allow-disabled", "--consenti-disattivati", dest="consenti_disattivati", action="store_true",
+                   help=t("regista.help_allow_disabled"))
 
 
 def cmd_pannello(a):
@@ -4005,10 +4060,10 @@ def cmd_pannello(a):
     import pannello_server  # noqa: E402
     params = inspect.signature(pannello_server.avvia).parameters
     if "demo" in params:
-        pannello_server.avvia(a.porta, not a.no_browser, demo=bool(getattr(a, "demo", False)))
+        rc = pannello_server.avvia(a.porta, not a.no_browser, demo=bool(getattr(a, "demo", False)))
     else:
-        pannello_server.avvia(a.porta, not a.no_browser)
-    return 0
+        rc = pannello_server.avvia(a.porta, not a.no_browser)
+    return rc if isinstance(rc, int) else 0
 
 
 def _esegui_sottocomando_modulo(mod_name, sub_argv):

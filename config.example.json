@@ -1220,7 +1220,7 @@
       ]
     },
     "quota": {
-      "nota": "lambda_g = base_g * max over windows of sigma_w; sigma_w = clamp((B*H + reserved + 1) / max(R - reserve, 0.5), sigma_min, sigma_max). R = % remaining, H = hours to reset, B = burn rate %/h (48h history; without history B = R/H, neutral).",
+      "nota": "lambda_g = base_g * max over windows of sigma_w; sigma_w = clamp((B*H + reserved + 1) / max(R - reserve, 0.5), sigma_min, sigma_max). R = % remaining, H = hours to reset, B = burn rate %/h from the quota readings history in quote.json (storia_ore), else from quota spent by logged delegations, else neutral R/H. Scarcity floor: a non-local window with R < soglia_scarsita gets sigma >= sigma_scarsita_min. Note: `regista probe` sends a one-word READY prompt and AGY CLIs save it as a conversation (no flag to skip history; clean with `agy conversations clean`).",
       "base_lambda": {
         "locale-qwen": 0,
         "codex": 0.3,
@@ -1233,6 +1233,8 @@
       "sigma_max": 5,
       "storia_ore": 48,
       "storia_ore_min": 1,
+      "soglia_scarsita": 20,
+      "sigma_scarsita_min": 1.0,
       "ore_finestra": {
         "5h": 5,
         "weekly": 168,
@@ -1246,6 +1248,11 @@
         "codex": 1,
         "locale-qwen": 0
       }
+    },
+    "preferenza_locale": {
+      "nota": "Among arms meeting q_min, pick a zero-cost local arm (base_lambda 0 or quota.metodo locale) when its E[C] is within (1 + margine) of the best.",
+      "attiva": true,
+      "margine": 0.10
     },
     "riserva_regista": {
       "nota": "P12: weekly quota reserved for the director on primary/secondary Claude accounts. Below this threshold, workers skip the account.",

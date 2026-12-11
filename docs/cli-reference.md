@@ -82,6 +82,7 @@ regista run [options] compito
 | `--effort E` | — | `low\|medium\|high\|xhigh` (`basso\|alto` local) | Force effort (use with `--model`) |
 | `--provider P` | `--fornitore` | provider key | Restrict routing or fixed chain to provider `P` |
 | `--exclude LIST` | `--escludi` | comma-separated provider keys | Skip listed providers |
+| `--allow-disabled` | `--consenti-disattivati` | flag | Use a provider with `attivo: false` for this call only (config unchanged). Without it, `--provider X` on a disabled provider exits 2 with an explanation |
 | `--level L` | `--livello` | `basso\|medio\|alto\|massimo` | Fixed-chain tier (without `--category`) |
 | `--tipo T` | — | `predefinita\|serie\|verifica\|sintesi` | Task-type fallback chain in `config.catene` (without `--category`) |
 | `--da P` | — | provider key | Start fixed chain from provider `P` |
@@ -114,6 +115,7 @@ regista route --category C [options]
 | `--model M` | `--modello` | profile ID or model name | Simulate forced model |
 | `--effort E` | — | effort string | Simulate forced effort (with `--model`) |
 | `--provider P` | `--fornitore` | provider key | Restrict to one provider |
+| `--allow-disabled` | `--consenti-disattivati` | flag | Include a provider with `attivo: false` for this call only |
 | `--exclude LIST` | `--escludi` | comma-separated keys | Exclude providers |
 | `--all` | `--tutti` | flag | Show estimation sources and every excluded arm with reason |
 | `--explain` | `--spiega` | flag | Print plain-language explanation of why the winner won |
@@ -157,7 +159,7 @@ regista quotas [--json] [--force] [--refresh-claude]
 regista probe [provider]
 ```
 - Without `provider`: probes all active providers.
-- With `provider`: probes only that provider (`GET /models` for `tipo: "openai"`, or minimal readiness prompt for CLI providers). Clears `login_scaduto` on success; updates exhaustion if quota is hit.
+- With `provider`: probes only that provider (`GET /models` for `tipo: "openai"`, or minimal readiness prompt for CLI providers). Clears `login_scaduto` on success; updates exhaustion if quota is hit. Note: the CLI readiness prompt (`Reply only with the word READY.`) is a real request; `agy` has no flag to skip saving it, so each probe appears in the AGY conversation history (remove with `agy conversations clean`).
 
 ---
 
@@ -373,10 +375,10 @@ qwen-locale "instructions" [--level/--livello basso|medio|alto|massimo] [--input
 cat file | qwen-locale "instructions" -
 qwen-locale status|stato | start|avvia | stop|ferma
 qwen-locale pull [<name>] [--url URL] [--sha256 HEX] [--dest DIR]
-qwen-locale chat [--level/--livello basso|medio|alto|massimo] [--force/--forza] [--no-browser]
+qwen-locale chat [--level/--livello basso|medio|alto|massimo] [--force/--forza] [--no-browser] [--copy-key]
 qwen-locale recommend [--json]
 ```
-See [local-llm.md](local-llm.md) for full usage, RAM tiers, and configuration.
+The web chat needs the API key (Settings > API Key, else 401); `--copy-key` copies it to the macOS clipboard without printing it. See [local-llm.md](local-llm.md) for full usage, RAM tiers, and configuration.
 
 ---
 
@@ -400,5 +402,6 @@ See [local-llm.md](local-llm.md) for full usage, RAM tiers, and configuration.
 | `REGISTA_CONFIG` | All `regista`, `qwen-locale`, `statusline.py`, `bench.py`, `doctor.py` commands | Override path to `config.json` (ideal for multiple setups or isolated testing) |
 | `CLAUDE_CONFIG_DIR` | Claude Code & `scripts/statusline.py` | Isolate a secondary Claude account (e.g., `~/.claude-2`) and match it to the right provider |
 | `REGISTA_FORNITORE_CLAUDE` | `scripts/statusline.py` | Explicitly override which Claude provider key receives statusline quota snapshots |
+| `REGISTA_ENABLE` | `regista run` / `route` (and `operaio-agy`) | Comma-separated providers enabled for the current process only, e.g. `export REGISTA_ENABLE=claude2` in one session; the config is not changed |
 | `PLAYWRIGHT_BROWSERS_PATH` | `regista browser-login` | Custom Playwright `ms-playwright` browser cache location |
 | Provider `chiave_env` (e.g. `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `LM_API_TOKEN`, `LLAMA_API_KEY`, `VLLM_API_KEY`) | `scripts/openai_compat.py` | Bearer token for OpenAI-compatible HTTP endpoints (never stored in `config.json`) |

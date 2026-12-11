@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-11
+
+### Fixed
+- `regista panel` with a panel already running on the port now reuses it: the session token is kept in a private (0600) runtime file and the existing tokenized URL is reopened; a port busy with something else gives a clear error instead of a traceback.
+- Requesting a disabled provider explicitly (`--provider X`) no longer prints an empty table: it explains why and how to enable it.
+- `regista stato` / `route` no longer print empty fragments ("(ripr. )", blank quota, empty shadow-price line).
+- `regista.py` and `qwen_locale.py` resolve the skill root the same way, so symlinked installs read the same config.
+- `claudeberg.egg-info/` is no longer tracked.
+
+### Added
+- Local preference: among arms meeting `q_min`, a zero-cost local arm within `instradamento.preferenza_locale.margine` (default 10%) of the best expected cost is chosen.
+- Scarcity floor for shadow prices (`instradamento.quota.soglia_scarsita`, `sigma_scarsita_min`): a provider window below 20% remaining is never treated as nearly free; the shadow-price line shows where the burn rate comes from (`history` / `delegations` / `neutral`).
+- `--allow-disabled` (`--consenti-disattivati`) and `REGISTA_ENABLE=prov1,prov2` to use a disabled provider for one call or one session without changing the config.
+- `qwen-locale chat --copy-key` (macOS) and clearer guidance for the chat's API key.
+- Docs: rule to route mechanical text sub-tasks through `worker` (local model first) instead of internal subagents; browser notes on Playwright browser versions and anti-bot challenges; side effect of quota pings on AGY history.
+
 ## [0.1.0] - 2026-12-09
 
 Initial public release.

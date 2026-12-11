@@ -129,12 +129,14 @@ Computed per provider $g$ in `lambda_gruppi()` (`scripts/estensioni.py`). For ev
 - $\text{prenotato}$ (P9, parallel in-flight delegations):
   $$\text{prenotato}_g = n_{\text{in-flight},g} \cdot \Delta q_{\text{per-task},g}$$
   where $n_{\text{in-flight},g}$ counts live PID marker files in `<cartella_dati>/in-corso/`, and $\Delta q_{\text{per-task},g}$ is the empirical median of observed $\max(0, \max_w(\text{quota\_prima}_w - \text{quota\_dopo}_w))$ when $\ge 3$ samples exist, else `quota_per_delega_percento[g]`.
-- **Burn rate $B$ (%/h)**: computed from `quote.json -> storia` over the last `storia_ore` (`48` h). Points preceding a quota reset (detected whenever $r > r_{\text{prev}} + 1$) are discarded. If the remaining segment spans at least `storia_ore_min` (`1` h):
+- **Burn rate $B$ (%/h)**, first source that has data (shown in the route Lambda line as `history` / `delegations` / `neutral`):
+  1. **Quota history**: every quota reading is appended to `quote.json -> storia` (bounded to `storia_ore`, `48` h), so it includes interactive use outside `regista`. Points preceding a quota reset ($r > r_{\text{prev}} + 1$) are discarded. If the remaining segment spans at least `storia_ore_min` (`1` h):
   $$B = \max\!\left(0,\; \frac{r_{\text{start}} - r_{\text{end}}}{\Delta\text{hours}}\right)$$
-  Otherwise it falls back to the neutral burn rate $B = R / H$ (when $H > 0$).
+  2. **Delegations**: sum of `quota_prima - quota_dopo` of logged delegations in the last `storia_ore`, divided by `storia_ore`.
+  3. **Neutral**: $B = R / H$ (when $H > 0$).
 - **Window scarcity multiplier $\sigma_w$**:
   $$\sigma_w = \operatorname{clamp}\!\left(\frac{B \cdot H + \text{prenotato}_g + 1.0}{\max(R - \text{riserva},\; 0.5)},\; \sigma_{\min},\; \sigma_{\max}\right)$$
-  with $\sigma_{\min} = 0.1$ and $\sigma_{\max} = 5$. When projected usage $B \cdot H$ is far below remaining quota $R$, $\sigma_w$ drops toward $0.1$ (encouraging use before reset); when quota is tight relative to $B \cdot H$ or close to the director reserve, $\sigma_w$ rises up to $5$.
+  with $\sigma_{\min} = 0.1$ and $\sigma_{\max} = 5$. **Scarcity floor**: for a non-local provider, a window with $R <$ `soglia_scarsita` (`20`) gets $\sigma_w \ge$ `sigma_scarsita_min` (`1.0`), so a nearly empty weekly quota never looks free just because recent burn was low. When projected usage $B \cdot H$ is far below remaining quota $R$, $\sigma_w$ drops toward $0.1$ (encouraging use before reset); when quota is tight relative to $B \cdot H$ or close to the director reserve, $\sigma_w$ rises up to $5$.
 - **Final shadow price**:
   $$\lambda_g = \text{base\_lambda}_g \cdot \max_{w} \sigma_w$$
   (or $\text{base\_lambda}_g \cdot 1.0$ if the provider exposes no windows, e.g., `locale-qwen` with $\text{base\_lambda} = 0$).
@@ -232,6 +234,8 @@ All defaults below come from `config.example.json` (code fallbacks noted in pare
 | `instradamento.quota.base_lambda` | `locale-qwen:0, codex:0.3, agy-gemini:1, agy-claude:1.5, claude2:4, claude-principale:4` | Base shadow price per provider |
 | `instradamento.quota.sigma_min` / `sigma_max` | `0.1` / `5` | Clamp bounds for scarcity multiplier $\sigma_w$ |
 | `instradamento.quota.storia_ore` / `storia_ore_min` | `48` / `1` | Burn-rate lookback window and minimum span (hours) |
+| `instradamento.quota.soglia_scarsita` / `sigma_scarsita_min` | `20` / `1.0` | Scarcity floor: non-local window below this % remaining gets at least this $\sigma_w$ |
+| `instradamento.preferenza_locale` | `attiva:true, margine:0.10` | Among arms meeting `q_min`, prefer a zero-cost local arm whose $E[C] \le (1+\text{margine}) \cdot E[C]_{\min}$; row tagged `(local preference)` |
 | `instradamento.quota.ore_finestra` | `5h:5, weekly:168, unica:720` | Default window durations (hours) when reset time is absent |
 | `instradamento.quota.quota_per_delega_percento` | `agy-gemini:2, agy-claude:3, claude-*:2, codex:1, locale-qwen:0` | Prior % quota reserved per in-flight worker (P9) |
 | `instradamento.riserva_regista` | `finestra:"weekly"`, `claude-principale:25, claude2:25` | Weekly % reserved for the director (P12) |

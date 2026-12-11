@@ -910,7 +910,7 @@ def statistiche(R, cfg, voci=None):
             esiti_reg[v["id"]] = v
         elif not v.get("evento") and v.get("fornitore"):
             deleghe.append(v)
-    tok, minuti, tech, qual, dq = {}, {}, {}, {}, {}
+    tok, minuti, tech, qual, dq, cd = {}, {}, {}, {}, {}, {}
     ultimo_ok = {}
     per_id = {}
     for i, v in enumerate(deleghe):
@@ -942,6 +942,7 @@ def statistiche(R, cfg, voci=None):
             delta = [qp[w] - qd[w] for w in qp if _num(qp.get(w)) and _num(qd.get(w))]
             if delta:
                 dq.setdefault(v["fornitore"], []).append(max(0.0, max(delta)))
+            cd.setdefault(v["fornitore"], []).append((R.da_iso(v.get("quando")), qp, qd))
     # esiti di qualita': automatici (verifica/criteri) per tentativo, del regista sull'ultimo tentativo ok
     Q = I.get("qualita") or {}
     ore_impl = Q.get("accettazione_implicita_ore", 24)
@@ -995,7 +996,8 @@ def statistiche(R, cfg, voci=None):
             and (adesso - R.da_iso(v.get("quando"))).total_seconds() <= RG.get("minuti", 10) * 60]
     rete_giu = (len(rete) >= RG.get("esiti", 3) and len({v["fornitore"] for v in rete}) >= RG.get("fornitori_min", 2))
     return {"tok": tok, "minuti": minuti, "tech": {k: (t[0], t[1]) for k, t in tech.items()}, "qualita": qual,
-            "gate": gate, "interruttori": interr, "rete_giu": rete_giu, "delta_quota": dq}
+            "gate": gate, "interruttori": interr, "rete_giu": rete_giu, "delta_quota": dq,
+            "consumo_deleghe": cd}
 
 
 def stato_apprendimento(R, cfg):
@@ -1060,16 +1062,22 @@ def riserva_finestra(cfg, stato, fornitore, finestra):
     return ris
 
 
-def _consumo(R, cfg, voce, finestra, rim, ore):
-    """Consumo B in %/h dalla storia delle quote (ultime storia_ore, dopo l'ultimo ripristino)."""
+def _consumo(R, cfg, voce, finestra, rim, ore, deleghe=None):
+    """Consumo B in %/h. Ordine delle fonti (Q2): 1) storia delle letture di quota (quote.json, ultime storia_ore,
+    dopo l'ultimo ripristino; include il consumo interattivo dell'utente); 2) quota spesa dalle deleghe registrate
+    (quota_prima - quota_dopo nelle ultime storia_ore); 3) neutro B = R/H. Ritorna (B, descrizione, tipo)."""
     Q = _I(cfg).get("quota") or {}
     adesso = R.ora()
+    storia_ore = Q.get("storia_ore", 48) if _num(Q.get("storia_ore")) else 48
     punti = []
-    for ts_s, valori in voce.get("storia") or []:
+    for p in voce.get("storia") or []:
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            continue
+        ts_s, valori = p
         q = R.da_iso(ts_s)
         if q is None or not isinstance(valori, dict) or not _num(valori.get(finestra)):
             continue
-        if (adesso - q).total_seconds() <= Q.get("storia_ore", 48) * 3600:
+        if (adesso - q).total_seconds() <= storia_ore * 3600:
             punti.append((q, float(valori[finestra])))
     punti.sort()
     seg = []
@@ -1080,16 +1088,37 @@ def _consumo(R, cfg, voce, finestra, rim, ore):
     if len(seg) >= 2:
         ore_span = (seg[-1][0] - seg[0][0]).total_seconds() / 3600.0
         if ore_span >= Q.get("storia_ore_min", 1):
-            return max(0.0, (seg[0][1] - seg[-1][1]) / ore_span), t("estensioni.burn_history", hours=ore_span)
-    return (rim / ore if ore > 0 else 0.0), t("estensioni.burn_neutral")
+            return (max(0.0, (seg[0][1] - seg[-1][1]) / ore_span), t("estensioni.burn_history", hours=ore_span),
+                    "storia")
+    spesa, n = 0.0, 0
+    for quando, qp, qd in deleghe or ():
+        if quando is None or (adesso - quando).total_seconds() > storia_ore * 3600:
+            continue
+        if _num(qp.get(finestra)) and _num(qd.get(finestra)):
+            spesa += max(0.0, float(qp[finestra]) - float(qd[finestra]))
+            n += 1
+    if n:
+        return spesa / float(storia_ore), t("estensioni.burn_delegations", n=n, hours=storia_ore), "deleghe"
+    return (rim / ore if ore > 0 else 0.0), t("estensioni.burn_neutral"), "neutro"
 
 
-def lambda_gruppi(R, cfg, stato, in_corso=None, delta_quota=None):
+def braccio_locale(cfg, fornitore, base=None):
+    """Fornitore a costo zero: base_lambda 0 oppure quota.metodo 'locale'."""
+    if base is None:
+        base = ((_I(cfg).get("quota") or {}).get("base_lambda") or {}).get(fornitore, 1)
+    f = (cfg.get("fornitori") or {}).get(fornitore) or {}
+    return (_num(base) and float(base) == 0) or (f.get("quota") or {}).get("metodo") == "locale"
+
+
+def lambda_gruppi(R, cfg, stato, in_corso=None, delta_quota=None, consumo_deleghe=None):
     I = _I(cfg)
     Q = I.get("quota") or {}
     adesso = R.ora()
     in_corso = in_corso or {}
     delta_quota = delta_quota or {}
+    consumo_deleghe = consumo_deleghe or {}
+    soglia_sc = Q.get("soglia_scarsita", 20) if _num(Q.get("soglia_scarsita")) else 20
+    sig_sc = Q.get("sigma_scarsita_min", 1.0) if _num(Q.get("sigma_scarsita_min")) else 1.0
     camp = (I.get("costo") or {}).get("campioni_min", 3)
     res = {}
     for forn in cfg["fornitori"]:
@@ -1102,6 +1131,7 @@ def lambda_gruppi(R, cfg, stato, in_corso=None, delta_quota=None):
         per_delega = (sorted(dq)[len(dq) // 2] if len(dq) >= camp
                       else (Q.get("quota_per_delega_percento") or {}).get(forn, 0))
         prenotato = in_corso.get(forn, 0) * per_delega
+        locale = braccio_locale(cfg, forn, base)
         dett, smax = {}, None
         for w, x in fin.items():
             if not isinstance(x, dict) or not _num(x.get("rimanente")):
@@ -1111,11 +1141,14 @@ def lambda_gruppi(R, cfg, stato, in_corso=None, delta_quota=None):
             ore_w = (Q.get("ore_finestra") or {}).get(w, (Q.get("ore_finestra") or {}).get("unica", 168))
             H = max((rip - adesso).total_seconds() / 3600.0, 0.1) if rip and rip > adesso else float(ore_w)
             ris = riserva_finestra(cfg, stato, forn, w)
-            B, fonte = _consumo(R, cfg, v, w, rim, H)
+            B, fonte, tipo_B = _consumo(R, cfg, v, w, rim, H, consumo_deleghe.get(forn))
             sig = (B * H + prenotato + 1.0) / max(rim - ris, 0.5)
             sig = min(max(sig, Q.get("sigma_min", 0.1)), Q.get("sigma_max", 5))
-            dett[w] = {"R": rim, "H": round(H, 1), "B": round(B, 3), "fonte_B": fonte, "riserva": ris,
-                       "prenotato": round(prenotato, 2), "sigma": round(sig, 3)}
+            scarsa = (not locale) and rim < soglia_sc and sig < sig_sc
+            if scarsa:  # Q2: pavimento di scarsita' (quota rimasta sotto soglia_scarsita)
+                sig = float(sig_sc)
+            dett[w] = {"R": rim, "H": round(H, 1), "B": round(B, 3), "fonte_B": fonte, "tipo_B": tipo_B,
+                       "riserva": ris, "prenotato": round(prenotato, 2), "sigma": round(sig, 3), "scarsita": scarsa}
             smax = sig if smax is None else max(smax, sig)
         res[forn] = {"lambda": round(base * (smax if smax is not None else 1.0), 3), "base": base,
                      "finestre": dett, "in_corso": in_corso.get(forn, 0)}
@@ -1307,7 +1340,7 @@ def pianifica(R, cfg, stato, categoria=None, difficolta=None, rubrica=None, ruol
     gate = st["gate"]
     p7 = gate["attivo"]
     in_corso = deleghe_in_corso(R, cfg)
-    lam = lambda_gruppi(R, cfg, stato, in_corso, st["delta_quota"])
+    lam = lambda_gruppi(R, cfg, stato, in_corso, st["delta_quota"], st.get("consumo_deleghe"))
     inv = carica_inventario(R, cfg)
     forzato = bool(modello)
     if forzato:
@@ -1396,6 +1429,14 @@ def pianifica(R, cfg, stato, categoria=None, difficolta=None, rubrica=None, ruol
                 c["ammesso"] = False
                 c["nota"] = t("estensioni.plan_above_base_effort")
     ammessi = sorted([c for c in candidati if c["ammesso"]], key=lambda c: c["E"])
+    PL = I.get("preferenza_locale") if isinstance(I.get("preferenza_locale"), dict) else {}
+    if ammessi and not forzato and PL.get("attiva", True):
+        marg = float(PL["margine"]) if _num(PL.get("margine")) else 0.10
+        loc = [c for c in ammessi if braccio_locale(cfg, c["fornitore"], (lam.get(c["fornitore"]) or {}).get("base"))]
+        if loc and loc[0] is not ammessi[0] and loc[0]["E"] <= ammessi[0]["E"] * (1 + marg) + 1e-9:
+            loc[0]["preferenza_locale"] = True
+            ammessi.remove(loc[0])
+            ammessi.insert(0, loc[0])
     altri = sorted([c for c in candidati if not c["ammesso"]], key=lambda c: (-(c["q"] or 0), c["E"]))
     if not ammessi and altri:
         avvisi.append(t("estensioni.plan_no_arm_qmin", q_min=q_min))
@@ -1426,7 +1467,8 @@ def pianifica(R, cfg, stato, categoria=None, difficolta=None, rubrica=None, ruol
             c = min(econ, key=lambda x: x["C1"])
             e_c = c["C1"] + c_ver + (1 - c["q"]) * (sicuro["C1"] + c_ver)
             c["E_cascata"] = e_c
-            if c is not sicuro and e_c < sicuro["E"]:
+            pref_loc = sicuro.get("preferenza_locale") and not braccio_locale(cfg, c["fornitore"])
+            if c is not sicuro and e_c < sicuro["E"] and not pref_loc:
                 scelto, modo = c, "cascata"
     ordine = ([scelto] if scelto else []) + [c for c in ammessi + altri if c is not scelto]
     return {"categoria": categoria, "macro": macro, "difficolta": d, "fonte_difficolta": fonte_d, "rubrica": rub,

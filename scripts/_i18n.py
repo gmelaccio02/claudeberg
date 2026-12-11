@@ -1748,6 +1748,50 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "history {hours:.0f}h",
         "it": "storia {hours:.0f}h",
     },
+    "estensioni.burn_delegations": {
+        "en": "delegations ({n} in {hours:.0f}h)",
+        "it": "deleghe ({n} in {hours:.0f}h)",
+    },
+    "estensioni.burn_short_storia": {
+        "en": "history",
+        "it": "storia",
+    },
+    "estensioni.burn_short_deleghe": {
+        "en": "delegations",
+        "it": "deleghe",
+    },
+    "estensioni.burn_short_neutro": {
+        "en": "neutral",
+        "it": "neutro",
+    },
+    "regista.plan_scarcity_tag": {
+        "en": " scarce",
+        "it": " scarsa",
+    },
+    "regista.plan_lambda_none": {
+        "en": "none",
+        "it": "nessuno",
+    },
+    "regista.plan_local_pref_tag": {
+        "en": "(local preference)",
+        "it": "(preferenza locale)",
+    },
+    "regista.quota_win_fmt_noreset": {
+        "en": "{win} {rem}%",
+        "it": "{win} {rem}%",
+    },
+    "regista.quota_unknown": {
+        "en": "quota unknown",
+        "it": "quota sconosciuta",
+    },
+    "regista.provider_disabled_explicit": {
+        "en": "{prov} is disabled in the config (attivo=false): enable it in the panel/config, or pass --allow-disabled to use it for this call only (or set REGISTA_ENABLE={prov} for this session)",
+        "it": "{prov} e' disattivato nel config (attivo=false): attivalo dal pannello/config, oppure passa --consenti-disattivati per usarlo solo in questa chiamata (o imposta REGISTA_ENABLE={prov} per questa sessione)",
+    },
+    "regista.help_allow_disabled": {
+        "en": "use a provider disabled in the config for this call only (the config is not changed)",
+        "it": "usa un fornitore disattivato nel config solo per questa chiamata (il config non cambia)",
+    },
     "estensioni.burn_neutral": {
         "en": "neutral (B=R/H)",
         "it": "neutro (B=R/H)",
@@ -2112,8 +2156,40 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "it": "SHA-256 non valido (atteso {exp}, ottenuto {got}); file .part rimosso, nessun file finale creato",
     },
     "qwen.chat_apikey_hint": {
-        "en": "[local] if the web UI asks for an API key, read it from: {path}\n",
-        "it": "[locale] se la web UI chiede la chiave API, leggila da: {path}\n",
+        "en": ("[local] the chat is protected by an API key: until you enter it, the web UI answers 401.\n"
+               "[local] open the chat Settings (gear icon), paste the API key in the 'API Key' field and save.\n"
+               "[local] key file: {path}\n"),
+        "it": ("[locale] la chat e' protetta da una chiave API: finche' non la inserisci, la web UI risponde 401.\n"
+               "[locale] apri le Impostazioni della chat (icona ingranaggio), incolla la chiave nel campo 'API Key' e salva.\n"
+               "[locale] file della chiave: {path}\n"),
+    },
+    "panel.already_running": {
+        "en": "Director panel already running at {url}",
+        "it": "Pannello del regista gia' in esecuzione su {url}",
+    },
+    "panel.port_busy": {
+        "en": ("Error: port {porta} is busy and is not a director panel started by you (or its saved token "
+               "is missing/expired, e.g. an older panel). Stop that process or choose another port with "
+               "--port N.\n"),
+        "it": ("Errore: la porta {porta} e' occupata e non da un pannello del regista avviato da te (o il suo "
+               "token salvato manca/e' scaduto, es. un pannello di una versione precedente). Ferma quel "
+               "processo o scegli un'altra porta con --port N.\n"),
+    },
+    "qwen.chat_key_copied": {
+        "en": "[local] API key copied to the clipboard (not shown): paste it in the chat Settings.\n",
+        "it": "[locale] chiave API copiata negli appunti (non mostrata): incollala nelle Impostazioni della chat.\n",
+    },
+    "qwen.chat_key_copy_failed": {
+        "en": "[local] could not copy the API key (pbcopy is macOS only): read it from the key file.\n",
+        "it": "[locale] impossibile copiare la chiave API (pbcopy solo su macOS): leggila dal file della chiave.\n",
+    },
+    "qwen.chat_key_copy_tip": {
+        "en": "[local] tip: run with --copy-key to copy the key to the clipboard.\n",
+        "it": "[locale] suggerimento: usa --copy-key per copiare la chiave negli appunti.\n",
+    },
+    "qwen.help_chat_copykey": {
+        "en": "macOS: copy the API key to the clipboard with pbcopy (the key is never printed)",
+        "it": "macOS: copia la chiave API negli appunti con pbcopy (la chiave non viene mai stampata)",
     },
     "qwen.chat_browser_failed": {
         "en": "[local] could not open browser automatically; open the URL manually\n",

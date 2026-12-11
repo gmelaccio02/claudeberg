@@ -119,7 +119,7 @@ Then pull by name:
 qwen-locale pull small-4b
 ```
 
-### `qwen-locale chat [--livello basso|medio|alto|massimo] [--forza] [--no-browser]`
+### `qwen-locale chat [--livello basso|medio|alto|massimo] [--forza] [--no-browser] [--copy-key]`
 
 Starts `llama-server` if it is not already running (selecting the small or large model according to `--livello`), prints the web UI URL (`http://<host>:<port>/`) to `stdout`, and opens it in your default browser via `webbrowser`.
 
@@ -134,7 +134,7 @@ qwen-locale chat --livello alto
 qwen-locale chat --no-browser
 ```
 
-If `llama-server` was started with a managed per-session API key, `stderr` displays the path to the `api_key` file (never printing the secret itself) so you can paste it into the web UI settings if prompted.
+`llama-server` is started with a managed API key (`--api-key`), so the web chat answers **401** until you enter it: open the chat **Settings** (gear icon), paste the key in the **API Key** field and save. `stderr` shows the path to the `api_key` file (the secret itself is never printed). On macOS, `--copy-key` (alias `--copia-chiave`) copies the key to the clipboard with `pbcopy`, without displaying it.
 
 ### Server Control & One-Shot Prompts
 

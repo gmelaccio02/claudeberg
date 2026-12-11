@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import threading
 
 import pytest
@@ -263,3 +264,52 @@ def test_recommend_with_simulated_ram(isolated_env, monkeypatch, capsys, ram_gb,
     assert expected_size in data["taglia"]
     assert data["gpu"]["presente"] is True
     assert data["gpu"]["tipo"] == "cuda"
+
+
+def test_chat_copy_key_uses_pbcopy_without_printing_key(isolated_env, monkeypatch, capsys):
+    ql = importlib.import_module("qwen_locale")
+    cfg = isolated_env["cfg"]
+    cfg["locale"]["host"] = "127.0.0.1"
+    cfg["locale"]["porta"] = 18789
+    write_config(isolated_env["config_path"], cfg)
+    small_model = ql._percorso_modello(cfg["locale"])
+    monkeypatch.setattr(ql, "server_vivo", lambda _L, _c=None: True)
+    monkeypatch.setattr(ql, "_verifica_auth_server", lambda _c, _L: "ok")
+    monkeypatch.setattr(ql, "_server_gestito_vivo", lambda _c: True)
+    monkeypatch.setattr(ql, "server_occupato", lambda _L, _c=None: False)
+    monkeypatch.setattr(ql, "modello_corrente", lambda _c: small_model)
+    monkeypatch.setattr(ql, "_leggi_api_key", lambda _c: "chiave-finta-xyz")
+    key_paths = []
+    orig_path = ql._path_api_key
+
+    def finto_path(c):
+        p = orig_path(c)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write("chiave-finta-xyz\n")
+        key_paths.append(p)
+        return p
+
+    monkeypatch.setattr(ql, "_path_api_key", finto_path)
+    monkeypatch.setattr(ql.sys, "platform", "darwin")
+    copied = []
+
+    def finto_run(cmd, **kw):
+        copied.append((cmd, kw.get("input")))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(ql.subprocess, "run", finto_run)
+    rc = ql.main(["chat", "--no-browser", "--copy-key"])
+    out = capsys.readouterr()
+    assert rc == 0, out.err
+    assert copied == [(["pbcopy"], "chiave-finta-xyz")]
+    assert "chiave-finta-xyz" not in out.out + out.err
+    assert key_paths[0] in out.err
+    assert "401" in out.err
+
+    # without the flag nothing is copied, only the tip is shown
+    copied.clear()
+    rc = ql.main(["chat", "--no-browser"])
+    out = capsys.readouterr()
+    assert rc == 0 and copied == []
+    assert "--copy-key" in out.err

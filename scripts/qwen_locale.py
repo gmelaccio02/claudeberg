@@ -44,7 +44,9 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-QUI = os.path.dirname(os.path.realpath(__file__))
+# Stessa regola di regista (PLAT.cartella_script): abspath, cosi' con un'installazione a symlink
+# regista viene importato dalla stessa cartella e legge lo stesso config.json.
+QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
 import _i18n as I18N  # noqa: E402
 import regista as R  # noqa: E402
@@ -1031,7 +1033,19 @@ def pull_modello(L, nome=None, src_url=None, expected_sha256=None, dest_dir=None
     return True, final_path
 
 
-def apri_chat(c, L, livello="basso", forza=False, apri_browser=True):
+def _copia_appunti_mac(testo):
+    """Copia testo negli appunti macOS con pbcopy (mai stampato). True se riuscito."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        r = subprocess.run(["pbcopy"], input=testo, text=True, timeout=10,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def apri_chat(c, L, livello="basso", forza=False, apri_browser=True, copia_chiave=False):
     """Avvia il server se spento e apre la chat web di llama-server nel browser predefinito."""
     ok, msg = avvia_server(c, L, forza=forza, livello=livello)
     if not ok:
@@ -1041,6 +1055,18 @@ def apri_chat(c, L, livello="basso", forza=False, apri_browser=True):
     key_path = _path_api_key(c)
     if os.path.isfile(key_path):
         sys.stderr.write(t("qwen.chat_apikey_hint", path=key_path))
+        if copia_chiave:
+            try:
+                with open(key_path, encoding="utf-8") as fk:
+                    chiave = fk.read().strip()
+            except OSError:
+                chiave = ""
+            if chiave and _copia_appunti_mac(chiave):
+                sys.stderr.write(t("qwen.chat_key_copied"))
+            else:
+                sys.stderr.write(t("qwen.chat_key_copy_failed"))
+        elif sys.platform == "darwin":
+            sys.stderr.write(t("qwen.chat_key_copy_tip"))
     sys.stderr.flush()
     if apri_browser:
         try:
@@ -1286,8 +1312,11 @@ def main(argv=None):
         p.add_argument("--level", "--livello", dest="livello", choices=livelli_validi, default="basso")
         p.add_argument("--force", "--forza", dest="forza", action="store_true")
         p.add_argument("--no-browser", action="store_true", help=t("qwen.help_chat_nobrowser"))
+        p.add_argument("--copy-key", "--copia-chiave", dest="copia_chiave", action="store_true",
+                       help=t("qwen.help_chat_copykey"))
         ns = p.parse_args(a[1:])
-        ok, res = apri_chat(c, L, livello=ns.livello, forza=ns.forza, apri_browser=not ns.no_browser)
+        ok, res = apri_chat(c, L, livello=ns.livello, forza=ns.forza, apri_browser=not ns.no_browser,
+                            copia_chiave=ns.copia_chiave)
         if not ok:
             print("OCCUPATO: " + res, file=sys.stderr)
             return OCCUPATO

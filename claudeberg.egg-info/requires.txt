@@ -1,6 +1,0 @@
-
-[metrics]
-psutil
-
-[windows]
-tzdata

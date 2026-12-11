@@ -68,6 +68,8 @@ Any CLI that outputs plain text works immediately with `"parser": "testo"`. If y
 | `"codex-sessioni"` | none | Scans the 5 most recently modified `~/.codex/sessions/**/*.jsonl` files for the latest `"rate_limits"` entry. |
 | `"locale"` | none | Local model with no remote quota ($\lambda = 0$). Runtime RAM/render availability is managed by `qwen-locale`. |
 
+**Probe side effect**: `regista probe` sends `Reply only with the word READY.` through the provider CLI. The AGY CLI has no option to skip saving sessions, so each probe creates a short conversation in the AGY history (`agy conversations list` / `clean`). Quota reading itself (`agy usage --json`) creates none.
+
 **Claude accounts**: Even though `claude-principale` and `claude2` declare `"quota": {"metodo": "errore"}`, any provider listed in `registi.claude.fornitori_propri` (or using `parser: "claude-stream"` if `fornitori_propri` is empty) also reads `<cartella_dati>/quota-claude-<name>.json` whenever it is fresher than 30 minutes (written by an external statusline script, live `rate_limit_event` stream events, or `regista quotas --refresh-claude`).
 
 ---
