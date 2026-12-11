@@ -294,7 +294,11 @@ def test_chat_copy_key_uses_pbcopy_without_printing_key(isolated_env, monkeypatc
     monkeypatch.setattr(ql.sys, "platform", "darwin")
     copied = []
 
+    vero_run = subprocess.run
+
     def finto_run(cmd, **kw):
+        if cmd and cmd[0] != "pbcopy":  # e.g. icacls on Windows (private data dirs)
+            return vero_run(cmd, **kw)
         copied.append((cmd, kw.get("input")))
         return subprocess.CompletedProcess(cmd, 0)
 
