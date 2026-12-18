@@ -73,15 +73,22 @@ _RE_NOME_SICURO = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _RE_ISO_SHIFT = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\b")
 _RE_ENV_VAR = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _PATTERN_QUOTA_PREDEFINITO = (
-    r"RESOURCE_EXHAUSTED|quota[ _-]?(exceeded|exhausted)|rate[ _.-]?limit"
-    r"|limit (reached|exceeded)|usage limit|hit your limit|insufficient_quota"
-    r"|insufficient[ _-]?credits|too many requests|\b429\b"
+    r"RESOURCE_EXHAUSTED|quota[ _-]?(exceeded|exhausted|reached)|rate[ _.-]?limit"
+    r"|limit (reached|exceeded)|usage limit|third-party usage limit|individual quota"
+    r"|hit your limit|insufficient_quota|insufficient[ _-]?credits|too many requests|\b429\b"
 )
 _PATTERN_LOGIN_PREDEFINITO = (
     r"unauthenticated|unauthorized|not logged in|please (log|sign) in"
     r"|OAuth.*(expired|invalid|failed|error|required)|failed to authenticate"
     r"|invalid[ _-]?api[ _-]?key|please run /login|\b401\b"
 )
+_PATTERN_CONFIG_PREDEFINITO = (
+    r"invalid model selection|not recognized as a known model"
+    r"|unknown model|unsupported model|invalid[ _-]?model\b"
+    r"|model\s+['\"`]?[\w.:/-]+['\"`]?\s+(?:not found|does not exist|is not available|is not supported)"
+)
+_RE_DETTAGLIO_CAUSA = re.compile(r"error|usage limit|turn\.failed", re.I)
+_RE_DETTAGLIO_RESET = re.compile(r"resets?\s+(?:in|at|\d)|try again in|retry in|\|\d{10}\b", re.I)
 _PREZZO_PRUDENTE_MTOK = {"input": 3.0, "output": 15.0}
 _EFFORT_SUFFISSI = ("/low", "/medium", "/high", "/xhigh", "/basso", "/medio", "/alto", "/massimo")
 _PARSER_CLI_VALIDI = ("testo", "agy-stream", "claude-stream", "codex-json", "jsonl")
@@ -307,6 +314,30 @@ def _salva_stato_quote(cfg, stato):
     scrivi_json(os.path.join(cartella_dati(cfg), "quote.json"), stato)
 
 
+def _aggiorna_stato_da_disco(cfg, stato, nome=None):
+    """Rilegge quote.json da disco sotto lock (senza rete) e fonde esaurimenti/login scritti da processi paralleli."""
+    with _quote_lock(cfg):
+        disco = _stato_quote(cfg)
+    if not isinstance(disco, dict) or not disco:
+        return stato
+    nuovo = dict(stato or {})
+    chiavi = [nome] if nome else list(disco.keys())
+    for k in chiavi:
+        vd = disco.get(k)
+        if not isinstance(vd, dict):
+            continue
+        vc = dict(nuovo.get(k) or {})
+        for campo in ("esaurito_fino", "esaurito_il", "motivo", "login_scaduto", "esauriti_consecutivi"):
+            if campo in vd:
+                vc[campo] = vd[campo]
+        if vd.get("rimanente") is not None and vd["rimanente"] <= 0:
+            vc["rimanente"] = vd["rimanente"]
+            if vd.get("ripristino") is not None:
+                vc["ripristino"] = vd["ripristino"]
+        nuovo[k] = vc
+    return nuovo
+
+
 def _leggi_agy_usage():
     try:
         out = subprocess.run(PLAT.prepara_comando(["agy", "usage", "--json"])[0], capture_output=True, text=True,
@@ -500,10 +531,10 @@ def ping_quote_claude(cfg, max_eta_secondi=1800, forza=False):
 
     th = [_th.Thread(target=uno, args=(n,)) for n in _fornitori_claude(cfg)
           if cfg["fornitori"][n].get("attivo", True)]
-    for t in th:
-        t.start()
-    for t in th:
-        t.join(150)
+    for thread in th:
+        thread.start()
+    for thread in th:
+        thread.join(150)
     return esiti
 
 
@@ -1451,10 +1482,41 @@ def _esegui_openai(cfg, nome, livello, prompt, log_path, categoria=None):
         return "occupato", "", str(e), None
 
 
+def _seleziona_dettaglio(testo, limite=400, extra_pat=None, preserva_reset=False):
+    """Seleziona preferibilmente le righe con causa reale (error/ERROR/usage limit/turn.failed),
+    evitando che warning iniziali (es. WARN codex_mcp_startup) occupino dett[:200]."""
+    righe = [r.strip() for r in (testo or "").splitlines() if r.strip()]
+    if not righe:
+        return ""
+    rilevanti = [r for r in righe if _RE_DETTAGLIO_CAUSA.search(r)]
+    if extra_pat:
+        for r in righe:
+            if r not in rilevanti and re.search(extra_pat, r, re.I):
+                rilevanti.append(r)
+    if preserva_reset:
+        for r in righe:
+            if r not in rilevanti and _RE_DETTAGLIO_RESET.search(r):
+                rilevanti.append(r)
+    if rilevanti:
+        uniche = list(dict.fromkeys(rilevanti))
+        cap = min(limite, 200) if len(uniche) > 1 else limite
+        scelte = []
+        tot = 0
+        for r in reversed(uniche):
+            add = len(r) + (1 if scelte else 0)
+            if scelte and tot + add > cap:
+                break
+            scelte.append(r)
+            tot += add
+        scelte.reverse()
+        return "\n".join(scelte)[:limite]
+    return (testo or "").strip()[-limite:]
+
+
 # ---------------------------------------------------------------- esecuzione
 def esegui_su(cfg, nome, livello, prompt, cwd, log_path, categoria=None):
     """Esegue un fornitore. Ritorna (esito, testo, dettaglio, uso) con esito in
-    ok | quota | login | occupato | rete | fermo | errore."""
+    ok | quota | login | occupato | config | rete | fermo | errore."""
     f = cfg["fornitori"][nome]
     if f.get("tipo") == "openai":
         return _esegui_openai(cfg, nome, livello, prompt, log_path, categoria=categoria)
@@ -1611,22 +1673,26 @@ def esegui_su(cfg, nome, livello, prompt, cwd, log_path, categoria=None):
     if m_uso:
         acc["uso"] = {"input": int(m_uso.group(1)), "output": int(m_uso.group(2))}
     uso = acc.get("uso")
-    tutto_err = "".join(righe_err) + (acc.get("errore") or "") + acc.get("grezzo", "")
+    err_righe_src = "\n".join(x for x in ("".join(righe_err), acc.get("errore") or "", acc.get("grezzo", "")) if x)
     fallito = (p.returncode not in (0, None)) or bool(acc.get("errore"))
-    err_match = tutto_err or (testo if fallito else "")
+    err_match = err_righe_src or (testo if fallito else "")
+    pat_config = _pattern_fornitore(f, "pattern_config", _PATTERN_CONFIG_PREDEFINITO)
     if motivo == "quota" or (fallito and re.search(pat_quota, err_match, re.I)):
-        return "quota", testo, err_match[-400:], uso
+        return "quota", testo, _seleziona_dettaglio(err_match, 400, extra_pat=pat_quota, preserva_reset=True), uso
     if fallito and re.search(pat_login, err_match, re.I):
-        return "login", testo, err_match[-300:], uso
+        return "login", testo, _seleziona_dettaglio(err_match, 300, extra_pat=pat_login), uso
     if p.returncode == 75 or re.search(r"^OCCUPATO", err_match, re.M):
         return "occupato", testo, err_match.strip()[-200:], uso
+    if fallito and pat_config and re.search(pat_config, err_match, re.I):
+        return "config", testo, _seleziona_dettaglio(err_match, 400, extra_pat=pat_config), uso
     pat_rete = cfg["esecuzione"].get("pattern_rete")
     if fallito and pat_rete and f.get("quota", {}).get("metodo") != "locale" and re.search(pat_rete, err_match, re.I):
-        return "rete", testo, err_match[-400:], uso
+        return "rete", testo, _seleziona_dettaglio(err_match, 400, extra_pat=pat_rete), uso
     if motivo:
         return "fermo", testo, motivo, uso
     if fallito:
-        return "errore", testo, (acc.get("errore") or tutto_err[-400:] or t("regista.exit_code", code=p.returncode)), uso
+        dett_err = _seleziona_dettaglio(err_righe_src, 400) or acc.get("errore") or t("regista.exit_code", code=p.returncode)
+        return "errore", testo, dett_err, uso
     return "ok", testo, "", uso
 
 
@@ -1754,7 +1820,8 @@ def _opzioni_instradamento(a, cfg, compito="", inputs=()):
     ctx = X.stima_contesto(sys.modules[__name__], compito, inputs)
     return {"difficolta": getattr(a, "difficolta", None), "rubrica": rub, "ruolo": getattr(a, "ruolo", None) or "normale",
             "controllo": controllo, "fornitore": getattr(a, "fornitore", None), "modello": getattr(a, "modello", None),
-            "effort": getattr(a, "effort", None), "n_file": ctx["n_file"], "ctx_tok": ctx["token"], "compito": compito}
+            "effort": getattr(a, "effort", None), "n_file": ctx["n_file"], "ctx_tok": ctx["token"], "compito": compito,
+            "con_input": bool(inputs)}
 
 
 def _lbl_val(kind, val, lang=None):
@@ -2071,12 +2138,241 @@ def _file_modificati(cwd, t0):
     return toccati
 
 
+def _risolvi_input_path(path, cwd):
+    p = espandi(path)
+    if os.path.exists(p) or os.path.isabs(p) or not cwd:
+        return p
+    cand = os.path.join(cwd, p)
+    return cand if os.path.exists(cand) else p
+
+
+def _leggi_inputs_compito(inputs, cwd, lang_op):
+    testo = ""
+    risolti = []
+    for path in inputs or []:
+        p = _risolvi_input_path(path, cwd)
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            testo += "\n\n--- FILE %s ---\n%s" % (path, incapsula_dati(fh.read(), lang=lang_op))
+        risolti.append(p)
+    return testo, risolti
+
+
+def _esegui_batch(a, cfg):
+    X = _x()
+    R = sys.modules[__name__]
+    lang_op = _lingua_operai(cfg)
+    cwd = espandi(a.cwd)
+    if not os.path.isdir(cwd):
+        print(t("regista.run_missing_cwd_dir", cwd=cwd), file=sys.stderr)
+        return 2
+    try:
+        items = X.carica_batch_jsonl(R, a.batch)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    dati = cartella_dati(cfg)
+    ris_dir = os.path.join(dati, "risultati")
+    batch_ident = nome_sicuro(a.nome, "--nome") if a.nome else (
+        "batch-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+    )
+    base_compito = (a.compito + "\n\n") if a.compito and a.compito != "-" else ""
+    for it in items:
+        try:
+            inp_txt, inp_risolti = _leggi_inputs_compito(it["input"], cwd, lang_op)
+        except OSError as e:
+            print(t("regista.cannot_read_input", path=",".join(it["input"]), err=e), file=sys.stderr)
+            return 2
+        it["prompt_testo"] = base_compito + it["compito"] + inp_txt
+        it["input_risolti"] = inp_risolti
+        if it["out"]:
+            p_out = espandi(it["out"])
+            it["out_path"] = p_out if os.path.isabs(p_out) else os.path.join(cwd, p_out)
+        else:
+            safe_id = re.sub(r"[^A-Za-z0-9._-]+", "_", it["id"]).strip("._-") or "item"
+            it["out_path"] = percorso_confinato(ris_dir, "%s-%s.md" % (batch_ident, safe_id))
+
+    nuovo = bool(a.modello) or (bool(a.categoria) and X.instradamento_attivo(cfg))
+    escludi = set(x for x in (a.escludi or "").split(",") if x)
+
+    def _run_singolo(it):
+        sub_a = argparse.Namespace(**vars(a))
+        sub_a.batch = None
+        sub_a.compito = it["prompt_testo"]
+        sub_a.input = it["input_risolti"]
+        sub_a.out = it["out_path"]
+        sub_a.nome = "%s-%s" % (batch_ident, re.sub(r"[^A-Za-z0-9._-]+", "_", it["id"]).strip("._-") or "item")
+        # Evita doppia lettura input in cmd_esegui: passiamo input_risolti solo per hash cache via _input_gia_inclusi
+        sub_a._input_gia_inclusi = it["input_risolti"]
+        sub_a.input = []
+        return _cmd_esegui_singolo(sub_a, cfg)
+
+    if not nuovo:
+        ok_n, fail_n = 0, 0
+        for it in items:
+            if _run_singolo(it) == 0:
+                ok_n += 1
+            else:
+                fail_n += 1
+        print(t("regista.run_batch_summary", ok=ok_n, total=len(items), cache=0, batched=0, single=ok_n, failed=fail_n))
+        return 0 if fail_n == 0 else 1
+
+    stato = aggiorna_quote(cfg)
+    try:
+        op = _opzioni_instradamento(a, cfg, items[0]["prompt_testo"], items[0]["input_risolti"])
+        piano = X.pianifica(R, cfg, stato, a.categoria, escludi=escludi, **op)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    if not piano["ordine"]:
+        motivi = sorted({c["motivo"] for c in piano["esclusi"]})
+        print(t("regista.run_esito_no_model", reasons="; ".join(motivi)[:300] or t("regista.run_no_arm_for_cat")))
+        return 1
+    if piano["rete_giu"] and not a.secco:
+        print(t("regista.run_esito_net_down", id=batch_ident))
+        return 3
+
+    sc = piano["scelto"]
+    nome = sc["fornitore"]
+    f = cfg["fornitori"][nome]
+    scelta = {"modello": sc["modello"], "effort": sc["effort"], "etichetta": sc["etichetta"]}
+    formato = X.formato_risposta(cfg, a.categoria)
+    istruzioni = _istruzioni_operaio(cfg, f, formato)
+    task_hdr = t("worker.task_header", _lang=lang_op)
+    ac = X.accorpamento_cfg(cfg)
+
+    cache_n, batched_n, single_n, fail_n = 0, 0, 0, 0
+    rimanenti = []
+    for it in items:
+        usa_c = X.cache_ammessa(
+            cfg, a.categoria, piano["requisiti"]["strumenti"],
+            compito=it["prompt_testo"], input_paths=it["input_risolti"],
+            no_cache=bool(getattr(a, "no_cache", False)),
+        )
+        it["_usa_cache"] = usa_c
+        if usa_c and not a.secco:
+            full_p = istruzioni + "\n\n" + task_hdr + "\n" + it["prompt_testo"]
+            k_c = X.chiave_cache(R, full_p, it["input_risolti"], sc["chiave"], a.categoria)
+            it["_cache_key"] = k_c
+            hit = X.cache_cerca(R, cfg, k_c)
+            if hit is not None:
+                scrivi_testo_atomico(it["out_path"], hit["risposta"])
+                registra(cfg, {
+                    "id": "%s-%s" % (batch_ident, it["id"]),
+                    "fornitore": nome, "livello": sc["etichetta"], "esito": "ok",
+                    "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                    "macro": piano["macro"], "difficolta": piano["difficolta"],
+                    "braccio": sc["chiave"], "modello": sc["modello"], "effort": sc["effort_nome"],
+                    "durata_s": 0.0, "dettaglio": "cache_hit", "compito": it["compito"][:140],
+                    "uso": {"input": 0, "output": 0}, "esito_qualita": hit.get("esito_qualita"),
+                    "qualita_fonte": "cache", "controllo": piano["controllo"],
+                    "cascata": 0, "tentativo": 0, "forzato": piano["forzato"],
+                    "cache_hit": True, "cache_chiave": k_c,
+                })
+                cache_n += 1
+                continue
+        rimanenti.append(it)
+
+    batch_ok = (
+        ac["attivo"]
+        and a.categoria in ac["categorie"]
+        and not a.verifica
+        and not a.criteri
+        and not a.secco
+        and len(rimanenti) >= 2
+    )
+    if batch_ok:
+        cap_k = X.capacita(cfg, sc["pid"]).get("contesto_k", 128)
+        base_tok = max(1, (len(istruzioni) + len(task_hdr)) // 4)
+        lotti, singoli = X.impacchetta_lotti(rimanenti, cfg, base_tokens=base_tok, contesto_k=cap_k)
+    else:
+        lotti, singoli = [], rimanenti
+
+    log_path = percorso_confinato(ris_dir, batch_ident + ".log")
+    for idx_l, lotto in enumerate(lotti, start=1):
+        nonce, batch_prompt = X.costruisci_prompt_lotto(R, lotto, lang_op=lang_op)
+        full_prompt = istruzioni + "\n\n" + task_hdr + "\n" + batch_prompt
+        t0 = time.time()
+        marca = X.segna_in_corso(R, cfg, "%s-L%d" % (batch_ident, idx_l), nome, sc["chiave"])
+        try:
+            esito, testo, dett, uso = esegui_su(cfg, nome, scelta, full_prompt, cwd, log_path, categoria=a.categoria)
+        finally:
+            X.togli_in_corso(marca)
+        durata = round(time.time() - t0, 1)
+        if esito == "ok":
+            trovati, mancanti = X.separa_risposte_lotto(testo, nonce, [it["id"] for it in lotto])
+            for it in lotto:
+                if it["id"] in trovati:
+                    risp = trovati[it["id"]]
+                    scrivi_testo_atomico(it["out_path"], risp)
+                    if it.get("_usa_cache") and it.get("_cache_key"):
+                        X.cache_salva(
+                            R, cfg, it["_cache_key"],
+                            id_origine="%s-%s" % (batch_ident, it["id"]),
+                            braccio=sc["chiave"], fornitore=nome, livello=sc["etichetta"],
+                            modello=sc["modello"], effort=sc["effort_nome"], categoria=a.categoria,
+                            esito_qualita=None, qualita_fonte=None, risposta=risp,
+                        )
+                    batched_n += 1
+            registra(cfg, {
+                "id": "%s-L%d" % (batch_ident, idx_l),
+                "fornitore": nome, "livello": sc["etichetta"], "esito": "ok",
+                "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                "macro": piano["macro"], "difficolta": piano["difficolta"],
+                "braccio": sc["chiave"], "modello": sc["modello"], "effort": sc["effort_nome"],
+                "durata_s": durata, "dettaglio": "batch:%d/%d" % (len(trovati), len(lotto)),
+                "compito": "batch(%d)" % len(lotto), "uso": uso,
+                "controllo": piano["controllo"], "cascata": 0, "tentativo": 1,
+                "forzato": piano["forzato"], "batch_dimensione": len(lotto),
+            })
+            if mancanti:
+                if ac["riprova_singoli_su_errore"]:
+                    print(t("regista.run_batch_fallback_single", n=len(mancanti)), file=sys.stderr, flush=True)
+                    for it in lotto:
+                        if it["id"] in mancanti:
+                            if _run_singolo(it) == 0:
+                                single_n += 1
+                            else:
+                                fail_n += 1
+                else:
+                    fail_n += len(mancanti)
+        else:
+            if ac["riprova_singoli_su_errore"]:
+                print(t("regista.run_batch_fallback_single", n=len(lotto)), file=sys.stderr, flush=True)
+                for it in lotto:
+                    if _run_singolo(it) == 0:
+                        single_n += 1
+                    else:
+                        fail_n += 1
+            else:
+                fail_n += len(lotto)
+
+    for it in singoli:
+        if _run_singolo(it) == 0:
+            single_n += 1
+        else:
+            fail_n += 1
+
+    ok_tot = cache_n + batched_n + single_n
+    print(t("regista.run_batch_summary", ok=ok_tot, total=len(items), cache=cache_n,
+            batched=batched_n, single=single_n, failed=fail_n))
+    return 0 if fail_n == 0 else 1
+
+
 def cmd_esegui(a):
     cfg = carica_config()
-    lang_op = _lingua_operai(cfg)
     if not a.cwd:
         print(t("regista.run_missing_cwd"), file=sys.stderr)
         return 2
+    if getattr(a, "batch", None):
+        return _esegui_batch(a, cfg)
+    if not a.compito:
+        print(t("regista.run_missing_task_or_batch"), file=sys.stderr)
+        return 2
+    return _cmd_esegui_singolo(a, cfg)
+
+
+def _cmd_esegui_singolo(a, cfg):
+    lang_op = _lingua_operai(cfg)
     cwd = espandi(a.cwd)
     if not os.path.isdir(cwd):
         print(t("regista.run_missing_cwd_dir", cwd=cwd), file=sys.stderr)
@@ -2152,7 +2448,7 @@ def cmd_esegui(a):
     mtime_out = os.path.getmtime(out) if os.path.exists(out) else None
 
     def scrivi_risultato(testo_ris):
-        nonlocal out
+        nonlocal out, mtime_out
         cur = os.path.getmtime(out) if os.path.exists(out) else None
         if cur is not None and cur != mtime_out:
             cand = percorso_confinato(ris_dir, ident + ".risposta.md")
@@ -2161,6 +2457,7 @@ def cmd_esegui(a):
             out = cand
             print(t("regista.run_out_modified", out=out))
         scrivi_testo_atomico(out, testo_ris)
+        mtime_out = os.path.getmtime(out)  # le nostre scritture non contano come modifiche esterne
         return out
 
     escludi = set(x for x in (a.escludi or "").split(",") if x)
@@ -2200,9 +2497,16 @@ def cmd_esegui(a):
     for idx, (nome, scelta) in enumerate(scelte):
         f = cfg["fornitori"][nome]
         livello = scelta or a.livello or f.get("livello_predefinito", "alto")
+        stato = _aggiorna_stato_da_disco(cfg, stato, nome)
         ok, perche = disponibile(cfg, nome, stato, livello)
         if not ok:
-            passaggi.append(t("regista.run_skipped", label=nome if not scelta else nome + "/" + scelta["etichetta"], reason=perche))
+            lbl = nome if not scelta else nome + "/" + scelta["etichetta"]
+            passaggi.append(t("regista.run_skipped", label=lbl, reason=perche))
+            if a.fornitore:
+                etichetta_pre = livello["etichetta"] if isinstance(livello, dict) else livello
+                print(t("regista.run_forced_unavail", prov=nome, label=etichetta_pre, reason=perche))
+                print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                return 1
             continue
         prompt = _istruzioni_operaio(cfg, f, formato) + "\n\n" + task_hdr + "\n" + compito
         file_mod = _file_modificati(cwd, inizio_delega) if (interrotto and not _senza_strumenti(f)) else []
@@ -2211,7 +2515,19 @@ def cmd_esegui(a):
         modello_reale, _, _ = _risolvi_modello(f, livello)
         etichetta = livello["etichetta"] if isinstance(livello, dict) else livello
         tentativi_rete = 0
+        saltato_dopo_rete = False
         while True:
+            if tentativi_rete > 0:
+                stato = _aggiorna_stato_da_disco(cfg, stato, nome)
+                ok_r, perche_r = disponibile(cfg, nome, stato, livello)
+                if not ok_r:
+                    passaggi.append(t("regista.run_skipped", label=nome + "/" + etichetta, reason=perche_r))
+                    if a.fornitore:
+                        print(t("regista.run_forced_unavail", prov=nome, label=etichetta, reason=perche_r))
+                        print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                        return 1
+                    saltato_dopo_rete = True
+                    break
             t0 = time.time()
             esito, testo, dett, uso = esegui_su(cfg, nome, livello, prompt, cwd, log_path, categoria=a.categoria)
             durata = round(time.time() - t0, 1)
@@ -2238,6 +2554,8 @@ def cmd_esegui(a):
                 return 3
             break
 
+        if saltato_dopo_rete:
+            continue
         if esito == "ok":
             pulisci_login(cfg, nome)
             scrivi_risultato(testo)
@@ -2250,6 +2568,9 @@ def cmd_esegui(a):
             segna_esaurito(cfg, nome, t("regista.run_quota_during_task"), dett)
         elif esito == "login":
             segna_login(cfg, nome, dett.strip() or t("regista.run_auth_failed"))
+        elif esito == "config":
+            print(t("regista.run_config_hint", prov=nome, label=etichetta, arm=modello_reale, detail=dett[:160]),
+                  file=sys.stderr, flush=True)
         # Accumula lavoro parziale solo dal testo prodotto su interruzione, mai errori CLI
         if esito in ("fermo", "quota", "timeout"):
             interrotto = True
@@ -2309,8 +2630,11 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
     import shlex
     X = _x()
     R = sys.modules[__name__]
+    inputs_eff = getattr(a, "_input_gia_inclusi", None)
+    if inputs_eff is None:
+        inputs_eff = a.input or []
     try:
-        op = _opzioni_instradamento(a, cfg, compito, a.input or [])
+        op = _opzioni_instradamento(a, cfg, compito, inputs_eff)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2
@@ -2326,6 +2650,12 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             return 2
     stato = aggiorna_quote(cfg)
     _avvisa_quota_claude(cfg, stato)
+    cat_dichiarata = a.categoria
+    cat_usata, avv_cat = X.controlla_coerenza_categoria(
+        cfg, a.categoria, compito, inputs_eff, fissa=getattr(a, "categoria_fissa", False))
+    if avv_cat:
+        print(avv_cat, file=sys.stderr, flush=True)
+        a.categoria = cat_usata
     try:
         piano = X.pianifica(R, cfg, stato, a.categoria, escludi=escludi, **op)
     except ValueError as e:
@@ -2383,6 +2713,29 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
     CA = I.get("cascata") or {}
     salti_max = CA.get("salti_max", 2)
     timeout_ver = CA.get("timeout_verifica_secondi", 300)
+    # A1: pre-controllo --verifica prima di lanciare qualsiasi operaio
+    norm_pre = ""
+    if a.verifica:
+        t0_pre = time.time()
+        stato_pre, dett_pre = X.precontrollo_verifica(a.verifica, cwd, timeout_ver)
+        norm_pre = X.normalizza_output_verifica(dett_pre) if stato_pre == "ko" else ""
+        durata_pre = round(time.time() - t0_pre, 1)
+        if stato_pre == "rotto":
+            registra(cfg, {"id": ident, "fornitore": None, "livello": None, "esito": "controllo-rotto",
+                           "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                           "categoria_dichiarata": cat_dichiarata, "macro": piano["macro"],
+                           "difficolta": piano["difficolta"], "fonte_difficolta": piano["fonte_difficolta"],
+                           "rubrica": rub, "ruolo": piano["ruolo"], "braccio": None, "modello": None,
+                           "effort": None, "durata_s": durata_pre, "dettaglio": dett_pre[:200],
+                           "compito": compito[:140], "uso": None, "esito_qualita": "controllo-rotto",
+                           "qualita_fonte": "precontrollo", "motivo_qualita": dett_pre[:200],
+                           "controllo": piano["controllo"], "cascata": 0, "tentativo": 0,
+                           "forzato": piano["forzato"]})
+            print(t("regista.run_esito_check_broken", id=ident, reason=dett_pre[:200]))
+            return 5
+        if stato_pre == "ok":
+            print(t("regista.run_precheck_already_pass"), file=sys.stderr, flush=True)
+
     formato = X.formato_risposta(cfg, a.categoria)
     attese_rete = cfg["esecuzione"].get("attese_rete_secondi", [60, 120, 240])
     lim = cfg["esecuzione"].get("max_caratteri_lavoro_parziale", 20000)
@@ -2394,11 +2747,30 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
     interrotto = False
     inizio_delega = time.time()
     tentativo = 0
+    ko_verifica_precedenti = {}  # norm_output -> chiave braccio
+    ultimo_arm_ko = None
 
     def prossimo_tecnico():
         if piano["forzato"]:
             return None
         return next((c for c in piano["ordine"] if c["chiave"] not in provati), None)
+
+    def reinstrada_senza(forn_escluso):
+        nonlocal piano
+        escludi.add(forn_escluso)
+        try:
+            piano_nuovo = X.pianifica(R, cfg, stato, a.categoria, escludi=escludi, **op)
+        except ValueError:
+            return None
+        if not piano_nuovo or not piano_nuovo["ordine"]:
+            return None
+        piano = piano_nuovo
+        if salti > 0 and ultimo_arm_ko is not None:
+            cand = X.prossimo_salto(cfg, piano, ultimo_arm_ko, provati, ultimo_salto=(salti >= salti_max))
+            if cand is not None:
+                cand["_esplorazione"] = False
+                return cand
+        return next((x for x in piano["ordine"] if x["chiave"] not in provati), None)
 
     while corrente is not None:
         c = corrente
@@ -2407,17 +2779,69 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
         f = cfg["fornitori"][nome]
         scelta = {"modello": c["modello"], "effort": c["effort"], "etichetta": c["etichetta"]}
         etichetta = c["etichetta"]
+        # A2: rileggi da disco lo stato delle quote prima di ogni avvio (nessuna rete)
+        stato = _aggiorna_stato_da_disco(cfg, stato)
         ok, perche = disponibile(cfg, nome, stato, scelta)
         if not ok:
             passaggi.append(t("regista.run_skipped", label=nome + "/" + etichetta, reason=perche))
-            corrente = prossimo_tecnico()
+            if piano["forzato"] or a.fornitore:
+                print(t("regista.run_forced_unavail", prov=nome, label=etichetta, reason=perche))
+                if parziale.strip():
+                    scrivi_risultato(parziale)
+                print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                return 1
+            print(t("regista.run_rerouted_quota", prov=nome, label=etichetta, reason=perche), file=sys.stderr, flush=True)
+            corrente = reinstrada_senza(nome)
             continue
         prompt = _istruzioni_operaio(cfg, f, formato) + "\n\n" + task_hdr + "\n" + compito
+        usa_cache = (
+            tentativo == 0
+            and not interrotto
+            and not nota_cascata
+            and not parziale
+            and X.cache_ammessa(
+                cfg, a.categoria, piano["requisiti"]["strumenti"],
+                compito=compito, input_paths=inputs_eff, criteri=criteri or "",
+                no_cache=bool(getattr(a, "no_cache", False)),
+            )
+        )
+        chiave_c = (
+            X.chiave_cache(R, prompt, inputs_eff, c["chiave"], a.categoria, criteri=criteri or "")
+            if usa_cache else None
+        )
+        if usa_cache and chiave_c:
+            hit = X.cache_cerca(R, cfg, chiave_c)
+            if hit is not None:
+                out = scrivi_risultato(hit["risposta"])
+                registra(cfg, {
+                    "id": ident, "fornitore": nome, "livello": etichetta, "esito": "ok",
+                    "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                    "categoria_dichiarata": cat_dichiarata, "macro": piano["macro"],
+                    "difficolta": piano["difficolta"], "fonte_difficolta": piano["fonte_difficolta"],
+                    "rubrica": rub, "ruolo": piano["ruolo"], "braccio": c["chiave"],
+                    "modello": c["modello"], "effort": c["effort_nome"], "durata_s": 0.0,
+                    "dettaglio": "cache_hit", "compito": compito[:140],
+                    "uso": {"input": 0, "output": 0}, "esito_qualita": hit.get("esito_qualita"),
+                    "qualita_fonte": "cache", "motivo_qualita": "",
+                    "controllo": piano["controllo"], "cascata": 0, "tentativo": 0,
+                    "forzato": piano["forzato"], "cache_hit": True, "cache_chiave": chiave_c,
+                })
+                print(t("regista.run_esito_ok", prov=nome, label=etichetta, id=ident, out=out,
+                        extra=t("regista.cache_hit_note")))
+                print(incapsula_dati(riassunto(hit["risposta"], a.righe), t("worker.summary_label")))
+                return 0
         file_mod = _file_modificati(cwd, inizio_delega) if (interrotto and not _senza_strumenti(f)) else []
         prompt += _blocco_parziale(cfg, parziale, file_mod) + nota_cascata
         quota_prima = _quota_istantanea(stato, nome)
         tentativi_rete = 0
+        non_disp_retry = None
         while True:
+            if tentativi_rete > 0:
+                stato = _aggiorna_stato_da_disco(cfg, stato)
+                ok_r, perche_r = disponibile(cfg, nome, stato, scelta)
+                if not ok_r:
+                    non_disp_retry = perche_r
+                    break
             tentativo += 1
             t0 = time.time()
             marca = X.segna_in_corso(R, cfg, ident, nome, c["chiave"])
@@ -2429,15 +2853,65 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             if esito == "ok" and testo.lstrip().upper().startswith("NON_POSSO"):
                 esito, dett = "errore", t("regista.run_no_tools", text=testo.strip()[:150])
             qual, fonte_q, motivo_q = None, None, ""
+            voto_qual, peso_qual, ctrl_banale, giudizio_camp = None, None, None, None
             if esito == "ok":
+                Q = I.get("qualita") or {}
+                V = I.get("verificatore") or {}
                 if a.verifica:
-                    okv, motivo_q = X.esegui_verifica(a.verifica, cwd, timeout_ver)
-                    qual, fonte_q = ("ok" if okv else "ko"), "verifica"
+                    out_risp = scrivi_risultato(testo)
+                    okv, motivo_q = X.esegui_verifica(a.verifica, cwd, timeout_ver, risposta_path=out_risp)
+                    fonte_q = "verifica"
+                    if okv:
+                        qual = "ok"
+                        ctrl_banale = X.controllo_e_banale(a.verifica, motivo_q, cfg)
+                        peso_qual = Q.get("peso_controllo_banale", 0.35) if ctrl_banale else 1.0
+                        prob_camp = V.get("campione_probabilita", 0.2)
+                        budget_camp = V.get("budget_campione_giorno", 10)
+                        seme_camp = V.get("campione_seme")
+                        if (a.categoria in (V.get("categorie") or []) and prob_camp > 0 and budget_camp > 0
+                                and X.campiona_giudice(ident, prob_camp, seme=seme_camp)
+                                and X.giudizi_campione_oggi(R, cfg) < budget_camp):
+                            try:
+                                _q_c, _m_c, _kv_c, _v_c = X.verifica_criteri(
+                                    R, cfg, None, testo, _file_modificati(cwd, inizio_delega), cwd,
+                                    c["famiglia"], stato, log_path, a.categoria,
+                                    compito=compito, difficolta=piano["difficolta"], voto_continuo=True,
+                                )
+                            except Exception as _ex:
+                                _q_c, _m_c, _kv_c, _v_c = None, str(_ex), None, None
+                            if _v_c is not None:
+                                voto_qual = _v_c
+                                giudizio_camp = "giudicato"
+                                peso_qual = Q.get("peso_giudice", 0.8) if ctrl_banale else 1.0
+                                if _kv_c:
+                                    fonte_q = "verifica+" + _kv_c
+                                if _v_c < 0.5:
+                                    print(t("regista.run_sample_judge_warn", score=_v_c, arm=_kv_c or "?",
+                                            reason=(_m_c or "")[:160]), file=sys.stderr, flush=True)
+                                    if V.get("cascata_su_campione", False):
+                                        qual = "ko"
+                                        motivo_q = _m_c or motivo_q
+                            else:
+                                giudizio_camp = "non giudicato"
+                    else:
+                        norm_q = X.normalizza_output_verifica(motivo_q)
+                        if (norm_q and norm_pre and norm_q == norm_pre
+                                and norm_q in ko_verifica_precedenti and ko_verifica_precedenti[norm_q] != c["chiave"]):
+                            qual = "controllo-sospetto"
+                        else:
+                            qual = "ko"
+                            peso_qual = 1.0
+                            ctrl_banale = False
+                            if norm_q:
+                                ko_verifica_precedenti.setdefault(norm_q, c["chiave"])
                 elif criteri is not None:
-                    qual, motivo_q, chiave_v = X.verifica_criteri(
+                    voto_cont = bool(V.get("voto_continuo", True))
+                    qual, motivo_q, chiave_v, voto_qual = X.verifica_criteri(
                         R, cfg, criteri, testo, _file_modificati(cwd, inizio_delega), cwd, c["famiglia"], stato,
-                        log_path, a.categoria)
+                        log_path, a.categoria, compito=compito, difficolta=piano["difficolta"], voto_continuo=voto_cont)
                     fonte_q = "criteri" + ((" " + chiave_v) if chiave_v else "")
+                    if voto_qual is not None:
+                        peso_qual = Q.get("peso_giudice", 0.8)
                     if qual is None:
                         print(t("regista.run_verifier_unavail", reason=motivo_q), file=sys.stderr)
                 stato = aggiorna_quote(cfg, soli=[nome])
@@ -2467,12 +2941,15 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                 "esclusi": _riassumi_esclusi(piano["esclusi"]),
             }
             registra(cfg, {"id": ident, "fornitore": nome, "livello": etichetta, "esito": esito,
-                           "tipo": a.categoria or "predefinita", "categoria": a.categoria, "macro": piano["macro"],
+                           "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                           "categoria_dichiarata": cat_dichiarata, "macro": piano["macro"],
                            "difficolta": piano["difficolta"], "fonte_difficolta": piano["fonte_difficolta"],
                            "rubrica": rub, "ruolo": piano["ruolo"], "braccio": c["chiave"], "modello": c["modello"],
                            "effort": c["effort_nome"], "durata_s": durata, "dettaglio": dett[:200],
                            "compito": compito[:140], "uso": uso, "esito_qualita": qual, "qualita_fonte": fonte_q,
-                           "motivo_qualita": (motivo_q or "")[:200], "controllo": piano["controllo"],
+                           "motivo_qualita": (motivo_q or "")[:200], "voto_qualita": voto_qual,
+                           "peso_qualita": peso_qual, "controllo_banale": ctrl_banale,
+                           "giudizio_campione": giudizio_camp, "controllo": piano["controllo"],
                            "quota_prima": quota_prima,
                            "quota_dopo": _quota_istantanea(stato, nome) if esito == "ok" else None,
                            "esplorazione": bool(c.get("_esplorazione")), "cascata": salti, "tentativo": tentativo,
@@ -2498,16 +2975,49 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                 return 3
             break
 
+        if non_disp_retry is not None:
+            passaggi.append(t("regista.run_skipped", label=nome + "/" + etichetta, reason=non_disp_retry))
+            if piano["forzato"] or a.fornitore:
+                print(t("regista.run_forced_unavail", prov=nome, label=etichetta, reason=non_disp_retry))
+                if parziale.strip():
+                    scrivi_risultato(parziale)
+                print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                return 1
+            print(t("regista.run_rerouted_quota", prov=nome, label=etichetta, reason=non_disp_retry),
+                  file=sys.stderr, flush=True)
+            corrente = reinstrada_senza(nome)
+            continue
+
         if esito == "ok":
             pulisci_login(cfg, nome)
+            if qual == "controllo-sospetto":
+                out = scrivi_risultato(testo)
+                print(t(
+                    "regista.run_esito_check_suspect",
+                    prov=nome,
+                    label=etichetta,
+                    id=ident,
+                    out=out,
+                    reason=(motivo_q or t("worker.cascade_check_failed"))[:160],
+                ))
+                print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                return 5
             if qual != "ko":
                 out = scrivi_risultato(testo)
+                if usa_cache and chiave_c:
+                    X.cache_salva(
+                        R, cfg, chiave_c,
+                        id_origine=ident, braccio=c["chiave"], fornitore=nome, livello=etichetta,
+                        modello=c["modello"], effort=c["effort_nome"], categoria=a.categoria,
+                        esito_qualita=qual, qualita_fonte=fonte_q, risposta=testo,
+                    )
                 q_txt = t("regista.run_qual_done", qual=qual, src=fonte_q) if qual else t("regista.run_qual_pending", id=ident)
                 print(t("regista.run_esito_ok", prov=nome, label=etichetta, id=ident, out=out, extra=q_txt))
                 if len(passaggi) > 1:
                     print(t("regista.run_steps", steps=" | ".join(passaggi)))
                 print(incapsula_dati(riassunto(testo, a.righe), t("worker.summary_label")))
                 return 0
+            ultimo_arm_ko = c
             prossimo = None
             if piano["cascata_ok"] and salti < salti_max:
                 prossimo = X.prossimo_salto(cfg, piano, c, provati, ultimo_salto=(salti + 1 >= salti_max))
@@ -2567,6 +3077,9 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             segna_esaurito(cfg, nome, t("regista.run_quota_during_task"), dett)
         elif esito == "login":
             segna_login(cfg, nome, dett.strip() or t("regista.run_auth_failed"))
+        elif esito == "config":
+            print(t("regista.run_config_hint", prov=nome, label=etichetta, arm=c["chiave"], detail=dett[:160]),
+                  file=sys.stderr, flush=True)
         if esito in ("fermo", "quota", "timeout"):
             interrotto = True
             if testo.strip():
@@ -2696,6 +3209,15 @@ def cmd_stato(a):
             entries=len(inv.get("voci") or {}),
             ko=ko,
         ))
+        pref_cfg = (cfg["instradamento"].get("preferenze") or {})
+        if pref_cfg.get("attivo", True):
+            pref_path = os.path.join(cartella_dati(cfg), pref_cfg.get("file") or "preferenze.jsonl")
+            if not os.path.exists(pref_path):
+                print(t("regista.status_pairwise_never"))
+            else:
+                age_days = (time.time() - os.path.getmtime(pref_path)) / 86400.0
+                if age_days >= 7.0:
+                    print(t("regista.status_pairwise_reminder", days=int(age_days)))
     else:
         print(t("regista.status_routing_classic"))
     reg = os.path.join(cartella_dati(cfg), "registro.jsonl")
@@ -3067,6 +3589,32 @@ def valida(cfg, demo=False):
                         if "budget_ragionamento" in lv and not _e_num(lv["budget_ragionamento"]):
                             errori.append(t("valida.must_be_number", path="locale.livelli.%s.budget_ragionamento" % ln))
 
+    # misura (opzionale)
+    if "misura" in cfg:
+        mis = cfg["misura"]
+        if not isinstance(mis, dict):
+            errori.append(t("valida.must_be_object", path="misura"))
+        else:
+            if "costo_avvio_operaio_claude" in mis and (not _e_num(mis["costo_avvio_operaio_claude"]) or mis["costo_avvio_operaio_claude"] < 0):
+                errori.append(t("valida.must_be_number_ge0", path="misura.costo_avvio_operaio_claude"))
+            if "soglia_rifatti_percento" in mis and (not _e_num(mis["soglia_rifatti_percento"]) or not (0 <= mis["soglia_rifatti_percento"] <= 100)):
+                errori.append(t("valida.must_be_number_range", path="misura.soglia_rifatti_percento", lo=0, hi=100))
+            for bkey in ("confronto_attivo", "escludi_forzati"):
+                if bkey in mis and not isinstance(mis[bkey], bool):
+                    errori.append(t("valida.must_be_bool", path="misura.%s" % bkey))
+            if "baseline_forte" in mis:
+                bf = mis["baseline_forte"]
+                if not isinstance(bf, str) or ":" not in bf or not all(p.strip() for p in bf.split(":", 1)):
+                    errori.append(t("valida.baseline_arm_format", path="misura.baseline_forte"))
+            if "apgr_fascia_costo" in mis:
+                fc = mis["apgr_fascia_costo"]
+                if not (isinstance(fc, list) and len(fc) == 2 and all(_e_num(x) for x in fc) and 0 <= fc[0] < fc[1] <= 1):
+                    errori.append(t("valida.apgr_band", path="misura.apgr_fascia_costo"))
+            if "campioni_min_confronto" in mis:
+                cm = mis["campioni_min_confronto"]
+                if not _e_num(cm) or int(cm) != cm or cm < 1:
+                    errori.append(t("valida.must_be_number_bounds", path="misura.campioni_min_confronto", lo=" >= 1", hi=""))
+
     _valida_instradamento(cfg, errori, demo=demo)
     return errori
 
@@ -3124,6 +3672,22 @@ def _valida_instradamento(cfg, errori, demo=False):
         for k in ("contesto_k", "velocita"):
             if k in c:
                 num("capacita.%s" % pid, k, c[k], mn=0.001)
+        if "q" in c:
+            if not isinstance(c["q"], dict):
+                errori.append(t("valida.must_be_object", path="%s.capacita.%s.q" % (P, pid)))
+            else:
+                for ck, qv in c["q"].items():
+                    num("capacita.%s.q" % pid, ck, qv, mn=0.0, mx=1.0)
+        if "q_braccio" in c:
+            if not isinstance(c["q_braccio"], dict):
+                errori.append(t("valida.must_be_object", path="%s.capacita.%s.q_braccio" % (P, pid)))
+            else:
+                for eff_k, cat_map in c["q_braccio"].items():
+                    if not isinstance(cat_map, dict):
+                        errori.append(t("valida.must_be_object", path="%s.capacita.%s.q_braccio.%s" % (P, pid, eff_k)))
+                    else:
+                        for ck, qv in cat_map.items():
+                            num("capacita.%s.q_braccio.%s" % (pid, eff_k), ck, qv, mn=0.0, mx=1.0)
         if "peso" in c:
             num("capacita.%s" % pid, "peso", c["peso"], mn=0)
     mc = sez("macro_categorie")
@@ -3163,6 +3727,14 @@ def _valida_instradamento(cfg, errori, demo=False):
     num("qualita", "decadimento", ql.get("decadimento"), 0.01, 1)
     num("qualita", "accettazione_implicita_ore", ql.get("accettazione_implicita_ore"), 0)
     num("qualita", "accettazione_implicita_peso", ql.get("accettazione_implicita_peso"), 0, 1)
+    if "peso_controllo_banale" in ql:
+        num("qualita", "peso_controllo_banale", ql["peso_controllo_banale"], 0, 1)
+    if "peso_giudice" in ql:
+        num("qualita", "peso_giudice", ql["peso_giudice"], 0, 1)
+    if "pattern_controllo_banale" in ql and ql["pattern_controllo_banale"]:
+        _controlla_regex(ql["pattern_controllo_banale"], "%s.qualita.pattern_controllo_banale" % P, errori)
+    if "output_banale_max_caratteri" in ql:
+        num("qualita", "output_banale_max_caratteri", ql["output_banale_max_caratteri"], 0, intero=True)
     qm = ql.get("q_min")
     if not isinstance(qm, dict) or not all(_e_num(qm.get(k)) and 0 <= qm[k] <= 1
                                            for k in ("facile", "media", "difficile", "esame", "finale")):
@@ -3257,11 +3829,57 @@ def _valida_instradamento(cfg, errori, demo=False):
                                          for x in od)):
         errori.append(t("valida.verificatore_ordine", path="%s.verificatore.ordine" % P))
     num("verificatore", "max_caratteri", ve.get("max_caratteri"), 1000)
+    if "campione_probabilita" in ve:
+        num("verificatore", "campione_probabilita", ve["campione_probabilita"], 0, 1)
+    if "soglia_voto_ok" in ve:
+        num("verificatore", "soglia_voto_ok", ve["soglia_voto_ok"], 0, 1)
+    if "budget_campione_giorno" in ve:
+        num("verificatore", "budget_campione_giorno", ve["budget_campione_giorno"], 0, intero=True)
+    for k in ("voto_continuo", "cascata_su_campione"):
+        if k in ve and not isinstance(ve[k], bool):
+            errori.append(t("valida.must_be_bool", path="%s.verificatore.%s" % (P, k)))
     if "righe_instrada" in I:
         num("", "righe_instrada", I["righe_instrada"], 1, intero=True)
     fr = sez("formato_risposta")
     if not all(isinstance(x, str) for x in fr.values()):
         errori.append(t("valida.formato_risposta", path="%s.formato_risposta" % P))
+    if "cache" in I:
+        ca_c = I["cache"]
+        if not isinstance(ca_c, dict):
+            errori.append(t("valida.must_be_object", path="%s.cache" % P))
+        else:
+            if "attiva" in ca_c and not isinstance(ca_c["attiva"], bool):
+                errori.append(t("valida.must_be_bool", path="%s.cache.attiva" % P))
+            if "ttl_ore" in ca_c:
+                num("cache", "ttl_ore", ca_c["ttl_ore"], 0)
+            if "max_mb" in ca_c:
+                num("cache", "max_mb", ca_c["max_mb"], 0.1)
+            if "categorie_ammesse" in ca_c and (
+                not isinstance(ca_c["categorie_ammesse"], list)
+                or not all(x in cats for x in ca_c["categorie_ammesse"])
+            ):
+                errori.append(t("valida.existing_categories", path="%s.cache.categorie_ammesse" % P))
+            if ca_c.get("pattern_sensibili"):
+                _controlla_regex(ca_c["pattern_sensibili"], "%s.cache.pattern_sensibili" % P, errori)
+    if "accorpamento" in I:
+        ac_c = I["accorpamento"]
+        if not isinstance(ac_c, dict):
+            errori.append(t("valida.must_be_object", path="%s.accorpamento" % P))
+        else:
+            for k in ("attivo", "riprova_singoli_su_errore"):
+                if k in ac_c and not isinstance(ac_c[k], bool):
+                    errori.append(t("valida.must_be_bool", path="%s.accorpamento.%s" % (P, k)))
+            if "categorie" in ac_c and (
+                not isinstance(ac_c["categorie"], list)
+                or not all(x in cats for x in ac_c["categorie"])
+            ):
+                errori.append(t("valida.existing_categories", path="%s.accorpamento.categorie" % P))
+            if "max_elementi" in ac_c:
+                num("accorpamento", "max_elementi", ac_c["max_elementi"], 1, intero=True)
+            if "max_token_elemento" in ac_c:
+                num("accorpamento", "max_token_elemento", ac_c["max_token_elemento"], 1, intero=True)
+            if "contesto_frazione_max" in ac_c:
+                num("accorpamento", "contesto_frazione_max", ac_c["contesto_frazione_max"], 0.05, 1)
 
 
 def _lingua(cfg):
@@ -3890,11 +4508,11 @@ def cmd_category(a):
     return 2
 
 
-def esporta_bilancio(cfg, giorni, fmt):
-    """Export report data in CSV or Markdown including unused-quota token value estimate."""
+def esporta_bilancio(cfg, giorni, fmt, confronta=None, baseline=None):
+    """Export report data in CSV or Markdown including unused-quota token value and router comparison."""
     X = _x()
     lang = _lingua(cfg)
-    b = X.calcola_bilancio(sys.modules[__name__], cfg, giorni)
+    b = X.calcola_bilancio(sys.modules[__name__], cfg, giorni, confronta=confronta, baseline=baseline)
     limite = ora() - dt.timedelta(days=giorni)
     voci = []
     for v in X._registro(sys.modules[__name__], cfg):
@@ -3955,12 +4573,49 @@ def esporta_bilancio(cfg, giorni, fmt):
         "unused_quota_tokens": b["token_elaborati_fuori_da_claude"],
     }
 
+    cmp_data = b.get("confronto_router")
+
     if fmt == "csv":
         buf = io.StringIO()
         cols = [
             "provider", "delegations", "ok", "failovers", "quality_ok", "quality_redone",
             "avg_duration_s", "tokens_input", "tokens_output", "tokens_total", "unused_quota_tokens",
         ]
+        if cmp_data is not None:
+            cmp_cols = [
+                "router_baseline", "router_delegations", "router_quota_cost", "router_quota_cost_base",
+                "baseline_strong_cost", "baseline_econ_cost", "savings_vs_strong_pct",
+                "router_success", "baseline_strong_success", "baseline_econ_success",
+                "router_pgr", "router_apgr_q",
+            ]
+            cols.extend(cmp_cols)
+            for row in righe_dati:
+                for ck in cmp_cols:
+                    row[ck] = ""
+            rg = cmp_data["righe"]
+            tot_row.update({
+                "router_baseline": cmp_data["baseline_forte_effettiva"],
+                "router_delegations": cmp_data["deleghe_confrontate"],
+                "router_quota_cost": rg["router"]["costo_quota"] if cmp_data["deleghe_confrontate"] else "",
+                "router_quota_cost_base": rg["router"]["costo_quota_base"] if cmp_data["deleghe_confrontate"] else "",
+                "baseline_strong_cost": rg["forte"]["costo_quota"] if cmp_data["deleghe_confrontate"] else "",
+                "baseline_econ_cost": rg["economico"]["costo_quota"] if cmp_data["deleghe_confrontate"] else "",
+                "savings_vs_strong_pct": (
+                    rg["router"]["risparmio_vs_forte_pct"]
+                    if rg["router"]["risparmio_vs_forte_pct"] is not None else ""
+                ),
+                "router_success": (
+                    rg["router"]["successo"] if rg["router"]["successo"] is not None else ""
+                ),
+                "baseline_strong_success": (
+                    rg["forte"]["successo"] if rg["forte"]["successo"] is not None else ""
+                ),
+                "baseline_econ_success": (
+                    rg["economico"]["successo"] if rg["economico"]["successo"] is not None else ""
+                ),
+                "router_pgr": cmp_data["pgr"] if cmp_data["pgr"] is not None else "",
+                "router_apgr_q": cmp_data["apgr_q"] if cmp_data["apgr_q"] is not None else "",
+            })
         writer = csv.DictWriter(buf, fieldnames=cols, lineterminator="\n")
         writer.writeheader()
         for row in righe_dati:
@@ -3987,13 +4642,92 @@ def esporta_bilancio(cfg, giorni, fmt):
         t("regista.report_md_value", _lang=lang, tok=b["token_elaborati_fuori_da_claude"], n=b["deleghe_ok_fuori_da_claude"]),
         t("regista.report_md_saved", _lang=lang, start=b["costo_avvio_considerato"], saved=b["stima_token_claude_risparmiati"]),
     ])
+    if cmp_data is not None:
+        na = t("estensioni.report_cmp_na", _lang=lang)
+        lines.extend(["", t("regista.report_md_cmp_title", _lang=lang), ""])
+        n_c = cmp_data["deleghe_confrontate"]
+        if n_c == 0:
+            lines.append(t("estensioni.report_cmp_empty", _lang=lang, days=b["giorni"]).strip())
+            excl = X._fmt_escluse(cmp_data.get("escluse"), lang=lang)
+            if excl:
+                lines.append(t("estensioni.report_cmp_excluded", _lang=lang, items=excl).strip())
+        else:
+            bf = cmp_data["baseline_forte_effettiva"]
+            if cmp_data.get("baseline_fallback"):
+                lines.append("- " + t("estensioni.report_cmp_fallback", _lang=lang, req=cmp_data["baseline_forte"], eff=bf).strip())
+            if cmp_data.get("bassa_significativita"):
+                lines.append("- " + t("estensioni.report_cmp_low_samples", _lang=lang, n=n_c, min=cmp_data["campioni_min"]).strip())
+            lines.extend([
+                "| %s | %s | %s | %s | %s |" % (
+                    t("estensioni.report_cmp_col_policy", _lang=lang),
+                    t("estensioni.report_cmp_col_cost", _lang=lang),
+                    t("estensioni.report_cmp_col_cost_base", _lang=lang),
+                    t("estensioni.report_cmp_col_savings", _lang=lang),
+                    t("estensioni.report_cmp_col_success", _lang=lang),
+                ),
+                "|---|---:|---:|---:|---:|",
+            ])
+            rg = cmp_data["righe"]
+            for chiave, lbl in (
+                ("economico", t("estensioni.report_cmp_row_econ", _lang=lang)),
+                ("router", t("estensioni.report_cmp_row_router", _lang=lang)),
+                ("forte", t("estensioni.report_cmp_row_strong", _lang=lang, arm=bf)),
+            ):
+                r = rg[chiave]
+                risp_s = ("%+.1f%%" % r["risparmio_vs_forte_pct"]) if r["risparmio_vs_forte_pct"] is not None else na
+                succ_s = ("%.1f%%" % (100.0 * r["successo"])) if r["successo"] is not None else na
+                lines.append("| %s | %.2f | %.2f | %s | %s |" % (
+                    lbl, r["costo_quota"], r["costo_quota_base"], risp_s, succ_s,
+                ))
+            lo, hi = cmp_data["apgr_fascia_costo"]
+            apgr_s = ("%.3f" % cmp_data["apgr_q"]) if cmp_data.get("apgr_q") is not None else na
+            lines.extend([
+                "",
+                "- " + t("estensioni.report_cmp_pgr", _lang=lang, pgr=X._fmt_pgr(cmp_data, lang=lang), lo=lo, hi=hi, apgr=apgr_s).strip(),
+            ])
+            curva = cmp_data.get("curva_apgr") or []
+            if curva:
+                lines.extend([
+                    "",
+                    t("regista.report_md_cmp_curve_title", _lang=lang),
+                    "",
+                    "| %s | %s | %s | %s |" % (
+                        t("estensioni.report_cmp_curve_col_tau", _lang=lang),
+                        t("estensioni.report_cmp_curve_col_c", _lang=lang),
+                        t("estensioni.report_cmp_curve_col_q", _lang=lang),
+                        t("estensioni.report_cmp_curve_col_pgr", _lang=lang),
+                    ),
+                    "|---:|---:|---:|---:|",
+                ])
+                for idx in X._APGR_INDICI_5:
+                    if idx < len(curva):
+                        pt = curva[idx]
+                        pgr_pt = ("%.3f" % pt["pgr"]) if pt["pgr"] is not None else na
+                        lines.append("| %.2f | %.1f%% | %.1f%% | %s |" % (
+                            pt["tau"], 100.0 * pt["costo_norm"], 100.0 * pt["q"], pgr_pt,
+                        ))
+            excl = X._fmt_escluse(cmp_data.get("escluse"), lang=lang)
+            if excl:
+                lines.append("")
+                lines.append("- " + t("estensioni.report_cmp_excluded", _lang=lang, items=excl).strip())
+            lines.append("- " + t(
+                "estensioni.report_cmp_transparency",
+                _lang=lang,
+                eval=cmp_data["deleghe_valutate"],
+                n=n_c,
+                obs_s=cmp_data["deleghe_osservate_su_forte"],
+                obs_e=cmp_data["deleghe_osservate_su_econ"],
+                ver=cmp_data["chiamate_verificatore_incluse"],
+            ).strip())
     return "\n".join(lines) + "\n"
 
 
 def cmd_bilancio_wrap(a):
     if getattr(a, "export", None):
         cfg = carica_config()
-        testo = esporta_bilancio(cfg, a.giorni, a.export)
+        confronta = False if getattr(a, "senza_confronto", False) else None
+        baseline = getattr(a, "baseline", None)
+        testo = esporta_bilancio(cfg, a.giorni, a.export, confronta=confronta, baseline=baseline)
         if getattr(a, "output", None):
             dest = espandi(a.output)
             scrivi_testo_atomico(dest, testo, mode=0o600)
@@ -4054,6 +4788,21 @@ def _argomenti_instradamento(p):
                    help=t("regista.help_allow_disabled"))
 
 
+def cmd_cache(a):
+    cfg = carica_config()
+    X = _x()
+    R = sys.modules[__name__]
+    az = (a.azione or "").lower()
+    if az in ("clear", "svuota"):
+        res = X.cache_svuota(R, cfg)
+        print(t("regista.cache_cleared", count=res["count"], size_kb=res["size_bytes"] / 1024.0))
+        return 0
+    st = X.cache_statistiche(R, cfg)
+    print(t("regista.cache_stats", path=st["path"], entries=st["entries"],
+            expired=st["expired"], size_kb=st["size_bytes"] / 1024.0))
+    return 0
+
+
 def cmd_pannello(a):
     if QUI not in sys.path:
         sys.path.insert(0, QUI)
@@ -4088,12 +4837,13 @@ def main(argv=None):
     )
     sp = ap.add_subparsers(dest="cmd", required=True)
     e = sp.add_parser("run", aliases=["esegui"], help=t("regista.help_cmd_run"))
-    e.add_argument("compito")
+    e.add_argument("compito", nargs="?", default=None)
     e.add_argument("--level", "--livello", dest="livello", choices=["basso", "medio", "alto", "massimo"])
     e.add_argument("--provider", "--fornitore", dest="fornitore")
     e.add_argument("--da", help=t("regista.help_da"))
     e.add_argument("--tipo", help=t("regista.help_tipo"))
     e.add_argument("--category", "--categoria", dest="categoria", help=t("regista.help_category"))
+    e.add_argument("--fixed-category", "--categoria-fissa", dest="categoria_fissa", action="store_true")
     e.add_argument("--difficulty", "--difficolta", dest="difficolta",
                    choices=["facile", "media", "difficile", "easy", "medium", "hard"])
     e.add_argument("--exclude", "--escludi", dest="escludi", help=t("regista.help_exclude"))
@@ -4103,10 +4853,13 @@ def main(argv=None):
     e.add_argument("--name", "--nome", dest="nome")
     e.add_argument("--lines", "--righe", dest="righe", type=int, default=10)
     e.add_argument("--stdin", action="store_true", help=t("regista.help_stdin"))
+    e.add_argument("--no-cache", dest="no_cache", action="store_true", help=t("regista.help_no_cache"))
+    e.add_argument("--batch", dest="batch", default=None, help=t("regista.help_batch"))
     _argomenti_instradamento(e)
     e.add_argument("--dry-run", "--secco", dest="secco", action="store_true", help=t("regista.help_dry_run"))
     ins = sp.add_parser("route", aliases=["instrada"], help=t("regista.help_cmd_route"))
     ins.add_argument("--category", "--categoria", dest="categoria", required=True)
+    ins.add_argument("--fixed-category", "--categoria-fissa", dest="categoria_fissa", action="store_true")
     ins.add_argument("--difficulty", "--difficolta", dest="difficolta",
                      choices=["facile", "media", "difficile", "easy", "medium", "hard"])
     ins.add_argument("--exclude", "--escludi", dest="escludi")
@@ -4147,6 +4900,9 @@ def main(argv=None):
     bi.add_argument("--json", action="store_true")
     bi.add_argument("--export", choices=["csv", "md"], default=None, help=t("regista.help_export"))
     bi.add_argument("--output", "-o", dest="output", default=None, help=t("regista.help_export_out"))
+    bi.add_argument("--no-compare", "--senza-confronto", dest="senza_confronto", action="store_true",
+                    help=t("regista.help_no_compare"))
+    bi.add_argument("--baseline", dest="baseline", default=None, help=t("regista.help_baseline"))
     pi = sp.add_parser("plan", aliases=["piano"], help=t("regista.help_cmd_plan"))
     pi.add_argument("argomenti", nargs="*")
     co = sp.add_parser("check", aliases=["controlla"], help=t("regista.help_cmd_check"))
@@ -4172,6 +4928,8 @@ def main(argv=None):
     cat.add_argument("--like", "--come", dest="like", help=t("regista.help_cat_like"))
     cat.add_argument("--description", "--descrizione", dest="descrizione", help=t("regista.help_cat_desc"))
     cat.add_argument("--macro", dest="macro", help=t("regista.help_cat_macro"))
+    ca_cmd = sp.add_parser("cache", help=t("regista.help_cmd_cache"))
+    ca_cmd.add_argument("azione", nargs="?", default="stats", choices=["stats", "clear", "stato", "svuota"])
 
     a = ap.parse_args(argv_list)
     cmd = _ALIAS_CMD.get(a.cmd, a.cmd)
@@ -4209,6 +4967,7 @@ def main(argv=None):
         "start": cmd_start,
         "explain": cmd_explain,
         "category": cmd_category,
+        "cache": cmd_cache,
     }[cmd](a)
 
 

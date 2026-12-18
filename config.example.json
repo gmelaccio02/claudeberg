@@ -403,7 +403,15 @@
   "misura": {
     "costo_avvio_operaio_claude": 45000,
     "soglia_rifatti_percento": 30,
-    "nota": "Savings estimate: tokens processed by non-Claude workers plus avoided Claude worker startup overhead (~45K tokens)."
+    "confronto_attivo": true,
+    "baseline_forte": "gemini-neon:high",
+    "apgr_fascia_costo": [
+      0.2,
+      0.8
+    ],
+    "escludi_forzati": true,
+    "campioni_min_confronto": 10,
+    "nota": "Savings estimate: tokens processed by non-Claude workers plus avoided Claude worker startup overhead (~45K tokens). Router comparison evaluates observed quota cost and quality against the strong baseline and the cheapest eligible arm."
   },
   "registi": {
     "nota": "Director configuration per host platform. The orchestration method is the same everywhere (references/method.md).",
@@ -1111,6 +1119,7 @@
         "visione"
       ],
       "pattern_strumenti_compito": "\\b(scrivi|crea|modifica|salva|aggiorna|esegui|lancia|rinomina|sposta)\\b[^\\n]{0,80}(/|~|\\bfile\\b|\\bcartella\\b)",
+      "pattern_esami": "\\b(quiz|esonero|flashcard|domande a risposta multipla|simulazion[ei] d'esame|domande d'esame|prova d'esame)\\b|\\b(?<!in )esam[ei]\\b",
       "contesto_frazione_max": 0.6
     },
     "rubrica": {
@@ -1170,6 +1179,10 @@
       "decadimento": 0.98,
       "accettazione_implicita_ore": 24,
       "accettazione_implicita_peso": 0.5,
+      "peso_controllo_banale": 0.35,
+      "peso_giudice": 0.8,
+      "pattern_controllo_banale": "^\\s*(test\\s+-[efds]|ls\\b|true\\b|regista\\s+(controlla|check)\\s+(esiste|exists))",
+      "output_banale_max_caratteri": 16,
       "q_min": {
         "facile": 0.7,
         "media": 0.8,
@@ -1264,10 +1277,24 @@
     },
     "esplorazione": {
       "probabilita": 0.1,
+      "probabilita_per_difficolta": {
+        "facile": 0.30,
+        "media": 0.10
+      },
       "lambda_max": 2,
       "n_max": 10,
+      "n_max_facile": 15,
       "p0_min": 0.6,
+      "p0_min_facile": 0.50,
       "tolleranza_q": 0.1
+    },
+    "preferenze": {
+      "attivo": true,
+      "file": "preferenze.jsonl",
+      "peso": 0.75,
+      "braccio_riferimento": "gemini-neon:high",
+      "compiti_settimanali": 6,
+      "giudice": "gemini-hydrogen:low"
     },
     "cascata": {
       "salti_max": 2,
@@ -1325,7 +1352,12 @@
           "low"
         ]
       ],
-      "max_caratteri": 40000
+      "max_caratteri": 40000,
+      "campione_probabilita": 0.2,
+      "voto_continuo": true,
+      "soglia_voto_ok": 0.6,
+      "cascata_su_campione": false,
+      "budget_campione_giorno": 10
     },
     "formato_risposta": {
       "predefinito": "RESPONSE FORMAT: final reply at most 300 words; code and long text go only in files, never pasted in chat; list modified files (one per line); no long recaps, no repeating the prompt.",
@@ -1339,7 +1371,31 @@
       "verifica": "For verification: one-line verdict, then only issues found as a bullet list.",
       "visione": "For vision: one-line verdict, then only issues found as a bullet list."
     },
-    "righe_instrada": 12
+    "righe_instrada": 12,
+    "cache": {
+      "attiva": true,
+      "ttl_ore": 168,
+      "max_mb": 50,
+      "categorie_ammesse": [
+        "serie",
+        "sintesi",
+        "verifica",
+        "documenti",
+        "dati",
+        "email"
+      ],
+      "pattern_sensibili": "(?i)(password|api[_-]?key|secret|bearer|\\.env|private[_-]?key)"
+    },
+    "accorpamento": {
+      "attivo": true,
+      "categorie": [
+        "serie"
+      ],
+      "max_elementi": 8,
+      "max_token_elemento": 1500,
+      "contesto_frazione_max": 0.35,
+      "riprova_singoli_su_errore": true
+    }
   },
   "pannello": {
     "inventario": null,

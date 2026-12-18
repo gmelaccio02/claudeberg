@@ -221,6 +221,10 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "WORKER OUTPUT",
         "it": "LAVORO DELL'OPERAIO",
     },
+    "worker.verifier_task_label": {
+        "en": "ORIGINAL TASK",
+        "it": "COMPITO ORIGINALE",
+    },
     "worker.verifier_prompt": {
         "en": (
             "You are a director's verifier. Check the work below ONLY against the CRITERIA. "
@@ -237,6 +241,20 @@ MESSAGGI: dict[str, dict[str, str]] = {
             "Se un criterio non si puo' giudicare dal testo, rispondi 'KO: non verificabile dal testo'. "
             "Rispondi con UNA sola riga: 'OK' se tutti i criteri sono rispettati, altrimenti 'KO: motivo breve'. "
             "Nient'altro.\n\n{criteria}\n\n{work}"
+        ),
+    },
+    "worker.verifier_score_prompt": {
+        "en": (
+            "You are a director's verifier. Rate the work below on a continuous scale from 0.0 to 1.0 (in 0.1 steps) "
+            "against the {target_name}. You do not need tools: the worker's response and modified file contents are "
+            "already pasted below; judge only from this text (a file listed under MODIFIED FILES exists). "
+            "Reply with ONE single line: 'SCORE: <0.0-1.0> - <brief reason>'. Nothing else.\n\n{criteria}\n\n{work}"
+        ),
+        "it": (
+            "Sei un verificatore del regista. Valuta il lavoro qui sotto su scala continua da 0.0 a 1.0 (a passi di 0.1) "
+            "rispetto a {target_name}. Non ti servono strumenti: la risposta dell'operaio e il contenuto dei file modificati "
+            "sono gia' incollati qui sotto; giudica solo su questo testo (un file elencato sotto FILE MODIFICATI esiste). "
+            "Rispondi con UNA sola riga: 'VOTO: <0.0-1.0> - <motivo breve>'. Nient'altro.\n\n{criteria}\n\n{work}"
         ),
     },
     "worker.local_system_base": {
@@ -323,6 +341,14 @@ MESSAGGI: dict[str, dict[str, str]] = {
     "valida.must_be_int_range": {
         "en": "{path}: must be an integer between {lo} and {hi}",
         "it": "{path}: deve essere un intero tra {lo} e {hi}",
+    },
+    "valida.apgr_band": {
+        "en": "{path}: must be a list of two numbers [lo, hi] with 0 <= lo < hi <= 1",
+        "it": "{path}: deve essere una lista di due numeri [lo, hi] con 0 <= lo < hi <= 1",
+    },
+    "valida.baseline_arm_format": {
+        "en": "{path}: must be a non-empty 'profile:effort' arm key",
+        "it": "{path}: deve essere una chiave braccio non vuota 'profilo:effort'",
     },
     "valida.must_be_number_bounds": {
         "en": "{path}: must be a number{lo}{hi}",
@@ -903,6 +929,10 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "WARNING: verifier unavailable: {reason}",
         "it": "AVVISO: verificatore non disponibile: {reason}",
     },
+    "regista.run_sample_judge_warn": {
+        "en": "WARNING: sample judge ({arm}) scored {score:.2f} (< 0.50): {reason}",
+        "it": "AVVISO: giudice a campione ({arm}) ha assegnato {score:.2f} (< 0.50): {reason}",
+    },
     "regista.run_step_check": {
         "en": " check {qual}",
         "it": " controllo {qual}",
@@ -946,6 +976,34 @@ MESSAGGI: dict[str, dict[str, str]] = {
     "regista.run_esito_check_failed": {
         "en": "ESITO: controllo-fallito  worker: {prov}/{label}  id: {id}  result: {out}  reason: {reason}  ({stop})",
         "it": "ESITO: controllo-fallito  operaio: {prov}/{label}  id: {id}  risultato: {out}  motivo: {reason}  ({stop})",
+    },
+    "regista.run_precheck_already_pass": {
+        "en": "WARNING: --verify command already passes before the worker starts; proceeding anyway.",
+        "it": "AVVISO: il controllo --verifica passa gia' prima del lavoro; proseguo comunque.",
+    },
+    "regista.category_exam_override": {
+        "en": "WARNING: exam keywords detected in task/input; overriding category '{declared}' -> 'esami' (use --fixed-category to keep).",
+        "it": "AVVISO: rilevate parole d'esame nel compito/input; correggo categoria '{declared}' -> 'esami' (usa --categoria-fissa per mantenerla).",
+    },
+    "regista.run_esito_check_broken": {
+        "en": "ESITO: controllo-rotto  id: {id}  --verify command failed pre-check without launching any worker: {reason}  (fix the --verify command and retry)",
+        "it": "ESITO: controllo-rotto  id: {id}  il comando --verifica ha fallito il pre-controllo senza avviare operai: {reason}  (correggi il comando --verifica e riprova)",
+    },
+    "regista.run_esito_check_suspect": {
+        "en": "ESITO: controllo-sospetto  worker: {prov}/{label}  id: {id}  result: {out}  reason: {reason}  (identical check failure on different arms: check the --verify command itself)",
+        "it": "ESITO: controllo-sospetto  operaio: {prov}/{label}  id: {id}  risultato: {out}  motivo: {reason}  (stesso errore del controllo su bracci diversi: controlla il comando --verifica)",
+    },
+    "regista.run_forced_unavail": {
+        "en": "ESITO: unavailable  forced worker {prov}/{label} is no longer available before launch ({reason}); aborted without launching.",
+        "it": "ESITO: non-disponibile  l'operaio forzato {prov}/{label} non e' piu' disponibile prima dell'avvio ({reason}); interrotto senza lanciare.",
+    },
+    "regista.run_rerouted_quota": {
+        "en": "REROUTE: {prov}/{label} became unavailable ({reason}); re-routing excluding {prov}",
+        "it": "REINSTRADAMENTO: {prov}/{label} non e' piu' disponibile ({reason}); reinstrado escludendo {prov}",
+    },
+    "regista.run_config_hint": {
+        "en": "WARNING: model configuration error on {prov}/{label} [{arm}] ({detail}). Arm excluded for this delegation; run `regista inventory --ping` to refresh models.",
+        "it": "AVVISO: errore di configurazione modello su {prov}/{label} [{arm}] ({detail}). Braccio escluso per questa delega; esegui `regista inventario --ping` per aggiornare i modelli.",
     },
     # quotas / status / probe / sync
     "regista.quota_budget_fmt": {
@@ -1011,6 +1069,14 @@ MESSAGGI: dict[str, dict[str, str]] = {
     "regista.status_inventory": {
         "en": "Model inventory: updated {updated}, {entries} entries, {ko} KO (regista inventory [--ping])",
         "it": "Inventario modelli: aggiornato {updated}, {entries} voci, {ko} KO (regista inventario [--ping])",
+    },
+    "regista.status_pairwise_never": {
+        "en": "Pairwise preferences: none yet (run `regista bench --pairwise` when ready)",
+        "it": "Preferenze a coppie: nessuna ancora (lancia `regista bench --pairwise` quando vuoi)",
+    },
+    "regista.status_pairwise_reminder": {
+        "en": "Pairwise preferences: last updated {days} days ago (run `regista bench --pairwise` to refresh)",
+        "it": "Preferenze a coppie: ultimo aggiornamento {days} giorni fa (lancia `regista bench --pairwise` per aggiornare)",
     },
     "regista.status_routing_classic": {
         "en": "Score-based routing (instradamento.attivo = false)",
@@ -1226,6 +1292,14 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "- Estimated director quota saved (including {start} startup overhead per avoided worker): **{saved}** tokens.",
         "it": "- Stima token risparmiati sull'account principale (inclusi {start} di avvio per operaio evitato): **{saved}** token.",
     },
+    "regista.report_md_cmp_title": {
+        "en": "## Router Comparison vs. Baselines",
+        "it": "## Confronto Router contro Baseline",
+    },
+    "regista.report_md_cmp_curve_title": {
+        "en": "### Cost-Quota / Quality Curve (APGR-Q)",
+        "it": "### Curva Costo-Quota / Qualità (APGR-Q)",
+    },
     "regista.report_exported": {
         "en": "Report exported ({fmt}): {dest}",
         "it": "Bilancio esportato ({fmt}): {dest}",
@@ -1395,6 +1469,14 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "destination file for --export",
         "it": "file di destinazione per --export",
     },
+    "regista.help_no_compare": {
+        "en": "omit router vs. baseline comparison from report",
+        "it": "ometti il confronto del router contro le baseline dal bilancio",
+    },
+    "regista.help_baseline": {
+        "en": "override strong baseline arm for comparison (e.g. gemini-neon:high)",
+        "it": "sovrascrivi il braccio forte di riferimento (es. gemini-neon:high)",
+    },
     "regista.help_cmd_plan": {
         "en": "manage shared plans (new|show|mark) (alias: piano)",
         "it": "piani condivisi (nuovo|mostra|segna) (alias: plan)",
@@ -1519,6 +1601,126 @@ MESSAGGI: dict[str, dict[str, str]] = {
     "estensioni.report_suggestion": {
         "en": "SUGGESTION: {msg}",
         "it": "SUGGERIMENTO: {msg}",
+    },
+    "estensioni.report_cmp_header": {
+        "en": "\nRouter comparison vs. baselines (strong: {baseline}, {n} routed delegations):",
+        "it": "\nConfronto router contro baseline (forte: {baseline}, {n} deleghe instradate):",
+    },
+    "estensioni.report_cmp_empty": {
+        "en": "\nRouter comparison: no routed delegations in the last {days} days.",
+        "it": "\nConfronto router: nessuna delega instradata negli ultimi {days} giorni.",
+    },
+    "estensioni.report_cmp_low_samples": {
+        "en": "  NOTE: low statistical significance ({n} < {min} minimum delegations).",
+        "it": "  NOTA: bassa significatività statistica ({n} < {min} deleghe minime).",
+    },
+    "estensioni.report_cmp_fallback": {
+        "en": "  NOTE: configured baseline '{req}' unavailable; using '{eff}'.",
+        "it": "  NOTA: baseline configurata '{req}' non disponibile; uso '{eff}'.",
+    },
+    "estensioni.report_cmp_col_policy": {
+        "en": "Policy",
+        "it": "Strategia",
+    },
+    "estensioni.report_cmp_col_cost": {
+        "en": "Quota cost",
+        "it": "Costo-quota",
+    },
+    "estensioni.report_cmp_col_cost_base": {
+        "en": "Base cost",
+        "it": "Costo base",
+    },
+    "estensioni.report_cmp_col_savings": {
+        "en": "Savings vs strong",
+        "it": "Risparmio vs forte",
+    },
+    "estensioni.report_cmp_col_success": {
+        "en": "Success",
+        "it": "Successo",
+    },
+    "estensioni.report_cmp_row_econ": {
+        "en": "Cheapest eligible",
+        "it": "Economico ammesso",
+    },
+    "estensioni.report_cmp_row_router": {
+        "en": "Current router",
+        "it": "Router attuale",
+    },
+    "estensioni.report_cmp_row_strong": {
+        "en": "Strong ({arm})",
+        "it": "Forte ({arm})",
+    },
+    "estensioni.report_cmp_pgr": {
+        "en": "  PGR: {pgr}   |   APGR-Q [{lo:.1f}-{hi:.1f}]: {apgr}",
+        "it": "  PGR: {pgr}   |   APGR-Q [{lo:.1f}-{hi:.1f}]: {apgr}",
+    },
+    "estensioni.report_cmp_na": {
+        "en": "N/A",
+        "it": "N/D",
+    },
+    "estensioni.report_cmp_na_gap": {
+        "en": "N/A (insufficient quality gap)",
+        "it": "N/D (gap qualità insufficiente)",
+    },
+    "estensioni.report_cmp_na_eval": {
+        "en": "N/A (no evaluated delegations)",
+        "it": "N/D (nessuna delega valutata)",
+    },
+    "estensioni.report_cmp_curve_hdr": {
+        "en": "  Cost-quality curve (offline simulation, 5 points):",
+        "it": "  Curva costo-quota / qualità (simulazione offline, 5 punti):",
+    },
+    "estensioni.report_cmp_curve_col_tau": {
+        "en": "tau",
+        "it": "tau",
+    },
+    "estensioni.report_cmp_curve_col_c": {
+        "en": "cost/strong",
+        "it": "costo/forte",
+    },
+    "estensioni.report_cmp_curve_col_q": {
+        "en": "est. q",
+        "it": "q stim.",
+    },
+    "estensioni.report_cmp_curve_col_pgr": {
+        "en": "PGR",
+        "it": "PGR",
+    },
+    "estensioni.report_cmp_excluded": {
+        "en": "  Excluded from comparison: {items}",
+        "it": "  Escluse dal confronto: {items}",
+    },
+    "estensioni.report_cmp_excl_prova": {
+        "en": "tests {n}",
+        "it": "prove {n}",
+    },
+    "estensioni.report_cmp_excl_diretta": {
+        "en": "direct {n}",
+        "it": "dirette {n}",
+    },
+    "estensioni.report_cmp_excl_verificatore": {
+        "en": "orphan verifiers {n}",
+        "it": "verificatori isolati {n}",
+    },
+    "estensioni.report_cmp_excl_controllo_rotto": {
+        "en": "broken check {n}",
+        "it": "controllo rotto {n}",
+    },
+    "estensioni.report_cmp_excl_config": {
+        "en": "config error {n}",
+        "it": "errore config {n}",
+    },
+    "estensioni.report_cmp_excl_pre_motore": {
+        "en": "pre-router {n}",
+        "it": "pre-motore {n}",
+    },
+    "estensioni.report_cmp_excl_forzato": {
+        "en": "forced --model {n}",
+        "it": "forzate --modello {n}",
+    },
+    "estensioni.report_cmp_transparency": {
+        "en": "  Methodology note: {eval}/{n} delegations have observed outcomes; direct observations: {obs_s} on strong, {obs_e} on cheapest (remaining counterfactual via Beta/token model; {ver} verifier call(s) included in router cost). Counterfactual estimates share the router's Beta model until empirical bench/preference data accumulate.",
+        "it": "  Nota metodologica: {eval}/{n} deleghe con esito osservato; osservazioni dirette: {obs_s} su forte, {obs_e} su economico (resto stimato via modello Beta/token; {ver} chiamata/e verificatore incluse nel costo router). Le stime controfattuali condividono il modello Beta del router finché non si accumulano dati empirici da bench/preferenze.",
     },
     "estensioni.plan_empty_name": {
         "en": "empty plan name",
@@ -2690,6 +2892,30 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "Explicit config.json path (overrides REGISTA_CONFIG)",
         "it": "Percorso esplicito di config.json (sovrascrive REGISTA_CONFIG)",
     },
+    "bench.help_pairwise": {
+        "en": "Run blind pairwise comparisons against reference arm and append to preferenze.jsonl",
+        "it": "Esegue confronti a coppie ciechi rispetto al braccio di riferimento e salva in preferenze.jsonl",
+    },
+    "bench.help_samples": {
+        "en": "Number of sample tasks for --pairwise (default from config)",
+        "it": "Numero di compiti campione per --pairwise (predefinito da config)",
+    },
+    "bench.help_judge": {
+        "en": "Override judge arm (pid:effort) for --pairwise",
+        "it": "Forza il braccio giudice (pid:effort) per --pairwise",
+    },
+    "bench.pairwise_no_ref": {
+        "en": "Reference arm not found or unavailable: {ref}",
+        "it": "Braccio di riferimento non trovato o non disponibile: {ref}",
+    },
+    "bench.pairwise_dry_hdr": {
+        "en": "Pairwise dry-run ({n} tasks, reference={ref}):",
+        "it": "Anteprima confronti a coppie ({n} compiti, riferimento={ref}):",
+    },
+    "bench.pairwise_judge_prompt": {
+        "en": "Compare the two anonymous answers to the task below. Reply with ONLY one line: 1, 2, or PAREGGIO.\n\nTask:\n{task}\n\nAnswer 1:\n{r1}\n\nAnswer 2:\n{r2}",
+        "it": "Confronta le due risposte anonime al compito qui sotto. Rispondi SOLO con una riga: 1, 2 oppure PAREGGIO.\n\nCompito:\n{task}\n\nRisposta 1:\n{r1}\n\nRisposta 2:\n{r2}",
+    },
     "bench.tasks_dir_missing": {
         "en": "Tasks directory not found: {path}",
         "it": "Cartella compiti non trovata: {path}",
@@ -2908,6 +3134,84 @@ MESSAGGI: dict[str, dict[str, str]] = {
     "statusline.help_min_interval": {
         "en": "Minimum seconds between identical quota file writes (default: 60).",
         "it": "Secondi minimi tra scritture identiche del file quota (predefinito: 60).",
+    },
+    # ---------------------------------------------------------------- cache & batch (Funzione 9)
+    "regista.help_no_cache": {
+        "en": "Bypass exact response cache (both read and write).",
+        "it": "Salta la cache esatta delle risposte (sia in lettura sia in scrittura).",
+    },
+    "regista.help_batch": {
+        "en": "Execute a JSONL batch file of independent tasks ({id, compito, input?, out?}).",
+        "it": "Esegue un file JSONL a lotti di compiti indipendenti ({id, compito, input?, out?}).",
+    },
+    "regista.help_cmd_cache": {
+        "en": "Inspect or clear the exact response cache (stats | clear).",
+        "it": "Mostra o svuota la cache esatta delle risposte (stats | clear).",
+    },
+    "regista.run_missing_task_or_batch": {
+        "en": "Provide a task prompt or --batch FILE.jsonl.",
+        "it": "Specifica un compito oppure --batch FILE.jsonl.",
+    },
+    "regista.run_batch_invalid_file": {
+        "en": "Cannot read batch file '{path}': {err}",
+        "it": "Impossibile leggere il file lotto '{path}': {err}",
+    },
+    "regista.run_batch_invalid_line": {
+        "en": "Invalid JSONL item at line {line} in '{path}': {err}",
+        "it": "Elemento JSONL non valido alla riga {line} in '{path}': {err}",
+    },
+    "regista.run_batch_empty": {
+        "en": "Batch file '{path}' contains no tasks.",
+        "it": "Il file lotto '{path}' non contiene compiti.",
+    },
+    "regista.run_batch_duplicate_id": {
+        "en": "Duplicate task id '{id}' in batch file '{path}'.",
+        "it": "ID compito duplicato '{id}' nel file lotto '{path}'.",
+    },
+    "regista.run_batch_fallback_single": {
+        "en": "Batch split incomplete ({n} missing/invalid); falling back to single execution.",
+        "it": "Separazione lotto incompleta ({n} mancanti/non validi); ricaduta su esecuzione singola.",
+    },
+    "regista.run_batch_summary": {
+        "en": "Batch completed: {ok}/{total} ok (cache={cache}, batched={batched}, single={single}, failed={failed}).",
+        "it": "Lotto completato: {ok}/{total} ok (cache={cache}, accorpati={batched}, singoli={single}, falliti={failed}).",
+    },
+    "regista.cache_hit_note": {
+        "en": "cache hit (0 quota)",
+        "it": "colpo di cache (0 quota)",
+    },
+    "regista.cache_stats": {
+        "en": "Cache ({path}): {entries} entries ({expired} expired), {size_kb:.1f} KB.",
+        "it": "Cache ({path}): {entries} voci ({expired} scadute), {size_kb:.1f} KB.",
+    },
+    "regista.cache_cleared": {
+        "en": "Cache cleared: {count} entries removed ({size_kb:.1f} KB freed).",
+        "it": "Cache svuotata: {count} voci rimosse ({size_kb:.1f} KB liberati).",
+    },
+    "worker.batch_prompt": {
+        "en": (
+            "You have {n} independent sub-tasks below. Execute EACH sub-task accurately.\n"
+            "Output ONLY one block per sub-task using these exact markers (no extra text outside blocks):\n"
+            "<<<RISPOSTA-{nonce}-ID>>>\n"
+            "<answer for ID>\n"
+            "<<<FINE-RISPOSTA-{nonce}-ID>>>\n\n"
+            "Expected IDs: {ids}\n\n"
+            "{items}"
+        ),
+        "it": (
+            "Hai {n} sotto-compiti indipendenti qui sotto. Esegui CIASCUNO con precisione.\n"
+            "Restituisci SOLO un blocco per ciascun sotto-compito usando esattamente questi marcatori "
+            "(nessun testo fuori dai blocchi):\n"
+            "<<<RISPOSTA-{nonce}-ID>>>\n"
+            "<risposta per ID>\n"
+            "<<<FINE-RISPOSTA-{nonce}-ID>>>\n\n"
+            "ID attesi: {ids}\n\n"
+            "{items}"
+        ),
+    },
+    "estensioni.report_cache_batch_line": {
+        "en": "Cache & batching: {hits} cache hit(s), {batch_saved} call(s) saved via batching.",
+        "it": "Cache e accorpamento: {hits} colpi di cache, {batch_saved} chiamate risparmiate con lotti.",
     },
 }
 

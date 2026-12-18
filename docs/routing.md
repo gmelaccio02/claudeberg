@@ -86,13 +86,15 @@ Before scoring, `_filtro_braccio()` (`scripts/estensioni.py`) eliminates an arm 
 
 1. Provider listed in `--exclude`, does not match `--provider`, is missing from `fornitori`, or profile has `attivo: false`.
 2. **Model inventory (P1)**: `stato_inventario()` finds `esito == "ko"` from a live ping within `instradamento.inventario.giorni_validita` (`7` days). Missing, stale, or `incerto` pings do not exclude an arm.
-3. **Tools requirement**: tools are required when `categoria` $\in$ `categorie_con_strumenti` (`codice`, `remotion`, `3d`, `ricerche`), or `controllo == "script"` (`--verify`), or the task matches `pattern_strumenti_compito`. Arms with `capacita.strumenti == false` (such as `qwen-locale`) are excluded.
+3. **Tools requirement**: tools are required when `categoria` $\in$ `categorie_con_strumenti` (`codice`, `remotion`, `3d`, `ricerche`), or `controllo == "script"` (`--verify`, unless `macro == "testi"`, `--input` is provided, and the task does not match `pattern_strumenti_compito` — in which case the response file path is passed to `--verify` via `REGISTA_RISPOSTA`), or the task matches `pattern_strumenti_compito`. Arms with `capacita.strumenti == false` (such as `qwen-locale`) are excluded.
 4. **Vision requirement**: if `categoria` $\in$ `categorie_con_visione` (`visione`), arms with `capacita.visione == false` are excluded.
 5. **Context cap**: excluded if $\text{ctx\_tok} > \text{contesto\_frazione\_max} \cdot \text{contesto\_k} \cdot 1000$ (default fraction `0.6`).
 6. **Provider availability** (`disponibile()` in `scripts/regista.py`): provider `attivo`, binary present in `PATH` (bypassed in `--demo`), not `login_scaduto`, not `esaurito_fino`, remaining quota $> 0\%$, director reserves satisfied, and level allowed by `livelli_ammessi`.
 7. **Circuit breaker** (`instradamento.interruttore`): if an arm records $\ge 3$ technical failures (`errore`, `fermo`, `login`; excluding `rete`, `quota`, `occupato`) within `30` minutes, the arm is paused for `30` minutes from the timestamp of its latest error.
 
 ### 3.4 Quality Probability $q$ (Beta-Bernoulli Prior + P7 Learning)
+
+`pianifica()` resolves the prior $p_0$ in order: (1) calibrated `instradamento.capacita.<pid>.q_braccio.<effort>.<category>`, (2) `instradamento.capacita.<pid>.q.<category>` shifted in log-odds space by $\Delta_{\text{effort}}$ relative to `medium`, (3) `p0_da_margine()`. Pairwise preferences from `regista bench --pairwise` (`preferenze.jsonl`) are fused into `statistiche()` as weighted Beta pseudo-observations (`instradamento.preferenze.peso`, default `0.75`).
 
 For each surviving arm on `(categoria, macro, difficulty)`:
 
@@ -110,11 +112,12 @@ For each surviving arm on `(categoria, macro, difficulty)`:
    | $m < -2.0$ (`p0_altrimenti`) | `0.15` |
 3. **Beta-Bernoulli posterior**:
    $$\alpha_0 = n_0 \cdot p_0, \qquad \beta_0 = n_0 \cdot (1 - p_0) \qquad (n_0 = 6)$$
-   When the **P7 learning gate** is active, historical quality outcomes for `(arm, macro, difficulty)` are accumulated from newest to oldest with geometric decay $\gamma = 0.98$ per event (`peso *= 0.98`):
-   $$\alpha = \alpha_0 + \sum_{i} w_i \cdot \mathbb{1}[y_i > 0] \cdot y_i, \qquad \beta = \beta_0 + \sum_{i} w_i \cdot \mathbb{1}[y_i < 0] \cdot |y_i|, \qquad q = \frac{\alpha}{\alpha + \beta}$$
-   - Outcome mapping: `ok` $\to +1.0$; `ko`, `rifatto`, `scartato` $\to -1.0$. An explicit director outcome (`regista outcome ID ...`) overrides any automatic check on the last `ok` attempt of that delegation.
+   When the **P7 learning gate** is active, historical quality outcomes for `(arm, macro, difficulty)` are accumulated from newest to oldest with geometric decay $\gamma = 0.98$ per event (`peso *= 0.98`) in fractional Beta-Bernoulli form using continuous score $v_i \in [0, 1]$ and information weight $u_i \in (0, 1]$:
+   $$\alpha = \alpha_0 + \sum_{i} w_i \cdot u_i \cdot v_i, \qquad \beta = \beta_0 + \sum_{i} w_i \cdot u_i \cdot (1 - v_i), \qquad q = \frac{\alpha}{\alpha + \beta}$$
+   - Outcome mapping: rich `--verify` pass $\to v_i=1, u_i=1$; trivial `--verify` pass (existence/syntax pattern or minimal output $\le 16$ chars without test-runner indicators) $\to v_i=1, u_i=0.35$ (`peso_controllo_banale`); `ko`/`rifatto`/`scartato` $\to v_i=0, u_i=1$. Outcomes `controllo-rotto` and `controllo-sospetto` (and earlier `ko` attempts of the same suspect delegation) are excluded from $\alpha$/$\beta$, implicit acceptance, and the P7 gate window unless overridden by an explicit director outcome (`regista outcome ID ...`). An explicit director outcome overrides any automatic check on the last `ok` attempt of that delegation.
+   - **Sampled cross-family judge (FrugalGPT-style scorer)**: on a deterministic fraction (`campione_probabilita`, default `0.2`, subject to `budget_campione_giorno` = `10` and `verificatore.categorie`) of passing `--verify` delegations, a different-family verifier scores the response and modified files on `[0.0, 1.0]` (`voto_continuo: true`, `peso_giudice: 0.8`) before `registra()` writes the record and returns exit code `0`. By default (`cascata_su_campione: false`), this judge is purely observational: it updates the fractional Beta posterior and prints a warning if $v < 0.5$, without triggering cascades or altering the exit code (if the judge does not respond, `giudizio_campione: "non giudicato"` is recorded). When both a rich `--verify` and a sampled judge score exist, they are blended with weights `1.0` and `peso_giudice`.
    - **Implicit acceptance**: if a delegation's last `ok` attempt has no explicit quality outcome after `accettazione_implicita_ore` (`24` h), it contributes $+0.5$ (`accettazione_implicita_peso`) to $\alpha$ when P7 is active, but does **not** count toward the P7 gate's explicit-outcome coverage.
-4. **P7/P8 learning gate** (`instradamento.apprendimento`): inspects the last `finestra_deleghe` (`30`) completed delegations with technical outcome `ok` (excluding `ruolo == "verificatore"` and `prova: true`). Learning and exploration activate only when at least `30` completed delegations exist **and** at least `soglia_esiti_percento` (`80%`) have an explicit quality outcome. Otherwise $q = p_0$ and exploration is disabled.
+4. **P7/P8 learning gate** (`instradamento.apprendimento`): inspects the last `finestra_deleghe` (`30`) completed delegations with technical outcome `ok` (excluding `ruolo == "verificatore"` and `prova: true`). Trivial `--verify` passes without a judge score or director outcome count as `peso_controllo_banale` (`0.35`) rather than `1.0` toward coverage. Learning and exploration activate only when at least `30` completed delegations exist **and** at least `soglia_esiti_percento` (`80%`) weighted coverage has an explicit quality outcome. Otherwise $q = p_0$ and exploration is disabled.
 5. **Minimum quality threshold $q_{\min}$**:
    `facile = 0.70`, `media = 0.80`, `difficile = 0.88`, `esame = 0.92`, `finale = 0.92`.
 6. **Base-effort cap (P10)** (`instradamento.qualita.effort_base`): for `media`, the base effort is `medium`. If a profile's `medium` arm is already eligible ($q \ge q_{\min}$), higher-multiplier efforts of the same profile (e.g., `high`) are marked ineligible (`"sopra l'effort di base"`) and demoted to reserve so medium tasks do not over-spend on reasoning effort.
@@ -158,7 +161,7 @@ Cost is measured in **1K token-equivalents at $\lambda = 1$**.
      $$\hat{x} = \frac{n \cdot \operatorname{median}(\text{propri}) + \text{campioni\_min} \cdot p}{n + \text{campioni\_min}}$$
 3. **Technical failure probability $p_{\text{tech}}$**:
    $$p_{\text{tech}} = \frac{f_t + a_0}{n_t + a_0 + b_0} \qquad ([a_0, b_0] = [0.5, 9.5])$$
-   where $n_t$ counts non-`rete`/non-`quota`/non-`occupato` runs of the arm and $f_t$ counts `errore`, `fermo`, `login`.
+   where $n_t$ counts non-`rete`/non-`quota`/non-`occupato`/non-`config`/non-`controllo-rotto` runs of the arm and $f_t$ counts `errore`, `fermo`, `login`.
 4. **Single-attempt cost $C_1$**:
    $$c_{\text{tok}} = \lambda_g \cdot \text{peso} \cdot T$$
    $$c_{\text{tempo}} = w_t \cdot t + p_{\text{tech}} \cdot w_t \cdot \text{penalita\_tecnica\_minuti}$$
@@ -182,20 +185,37 @@ Cost is measured in **1K token-equivalents at $\lambda = 1$**.
   - **Cheap start** (if not exploring): among candidates with $q \ge q_{\min} - 0.15$ (`cascata.tolleranza_q`), picks $c$ with minimum $C_1$ and computes:
     $$E_{\text{cascata}} = C_1 + c_{\text{ver}} + (1 - q)\cdot\left(C_{1,\text{sicuro}} + c_{\text{ver}}\right)$$
     If $c \neq \text{sicuro}$ and $E_{\text{cascata}} < E_{\text{sicuro}}$, execution starts on $c$ (`modo = "cascata"`).
+  - **Pre-check (`--verify`)**: before launching any worker, the `--verify` command runs once in `cwd` (same shell and timeout). If it exits `126`/`127` or stderr matches a shell syntax / missing-command error (`syntax error`, `unexpected EOF`, `command not found`, missing `sh`/`bash`), delegation aborts without launching any worker, logs `controllo-rotto`, and exits with code `5`. If it already exits `0`, an informational warning is printed and execution continues.
   - **Jump on failed check (`qual == "ko"`)**: `prossimo_salto()` allows up to `salti_max = 2` jumps:
     - If it is the final jump or a failed exploration, jumps straight to `sicuro` (if untried).
     - Otherwise picks the untried candidate with lowest $E[C]$ among those with $q \ge q_{\min} - 0.15$ that either raise quality by at least `salto_q_min` (`q >= q_cur + 0.05`) **or** belong to a different model family (`famiglia != famiglia_cur`).
+    - **Identical-output guard (`controllo-sospetto`)**: if a failing `--verify` check produces the same normalized output (numbers, durations, hex addresses, and temp paths stripped) as an earlier `ko` on a different arm, the cascade stops immediately with `esito_qualita = "controllo-sospetto"`, saves the output, invites the user to inspect `--verify`, and exits with code `5`.
     - Prepends a `[CASCATA: ...]` block (wrapped in anti-injection data markers) with the check failure reason, modified files, and the tail of the previous output (up to `max_caratteri_lavoro_parziale // 2`).
     - If jumps are exhausted or cascade is disallowed, saves the output and exits with code `4` (`ESITO: controllo-fallito`).
 
 ### 3.8 Technical Handovers, Network Outage, and Fallback Mode
 
 - **CPU-aware idle detection**: every worker runs in its own session (`start_new_session=True`). If `stdout`/`stderr` stay silent past `inattivita_minuti` (`5` min, or `20` min for `remotion`/`3d`), `_cpu_gruppo(pgid)` sums `%cpu` across the process group (`ps -eo pgid=,%cpu=`). If $> 2.0\%$, the timer resets; otherwise `SIGTERM` (3s grace) $\to$ `SIGKILL` terminates the process group and returns `fermo`.
-- **Quota exhaustion**: detected during streaming or on exit via `pattern_quota`. `segna_esaurito()` parses reset timestamps from 4 formats (`|epoch`, ISO-8601, relative `resets in 2h 30m`, clock time `resets at 8:30pm (TZ)`), or applies exponential backoff `base * min(2**consec, 4)` minutes (`base = 60`, cap `4h`).
+- **Quota exhaustion & pre-launch disk refresh**: detected during streaming or on exit via `pattern_quota` (including `quota reached`, `third-party usage limit`, and `individual quota`). `segna_esaurito()` writes `esaurito_fino` atomically under `quote.lock`, parsing reset timestamps from 4 formats (`|epoch`, ISO-8601, relative `resets in 2h 30m`, clock time `resets at 8:30pm (TZ)`), or applying exponential backoff `base * min(2**consec, 4)` minutes (`base = 60`, cap `4h`). Immediately before every worker launch (initial attempt, handovers, cascades, and retries), `regista` re-reads `quote.json` from disk (zero network calls): if a parallel process marked the chosen provider unavailable, non-forced delegations re-route excluding that provider and forced delegations exit with code `1` without launching.
 - **Partial-work handover**: on `fermo`, `quota`, or `timeout`, up to `20000` trailing characters plus the list of modified files in `cwd` (via `git status --short` or depth-3 `mtime` scan, max 40 files) are passed to the next arm in `ordine` wrapped in random-nonce data markers.
-- **`NON_POSSO` / `occupato` / `login`**: a `NON_POSSO` response prefix becomes `errore` and fails over; exit code `75` or `OCCUPATO` (e.g., busy local model or slot wait timeout) returns `occupato` and fails over; `pattern_login` marks `login_scaduto` until `regista probe <provider>` succeeds.
+- **`config` / `NON_POSSO` / `occupato` / `login`**: invalid model errors (e.g. AGY `invalid model selection`) classify as `config` (checked before `rete`/`errore`), never retry on the same arm, exclude that arm for the remainder of the delegation, and suggest `regista inventory --ping`; a `NON_POSSO` response prefix becomes `errore` and fails over; exit code `75` or `OCCUPATO` (e.g., busy local model or slot wait timeout) returns `occupato` and fails over; `pattern_login` marks `login_scaduto` until `regista probe <provider>` succeeds. Error details saved to `registro.jsonl` prefer lines matching `error|ERROR|usage limit|turn.failed` so startup warnings (such as Codex MCP warnings) do not hide the root cause.
 - **Network errors**: matching `esecuzione.pattern_rete` on non-local providers retries on the **same** provider with backoff `attese_rete_secondi` (code default `[60, 120, 240]` s) before exiting with code `3`. Globally, if `rete_giu` triggers ($\ge 3$ `rete` outcomes across $\ge 2$ providers within `10` min), execution stops immediately with exit code `3`.
 - **Deterministic fallback (`instradamento.attivo = false`)**: filters profiles with `punteggio >= soglie[d]` (`facile=3`, `media=4`, `difficile=5`), adds `penalita_quota` (`+2` if remaining $< 20\%$, `+1` if $< 40\%$), and sorts available eligible profiles by `(costo, -punteggio, pid)`, appending below-threshold reserves sorted by `(-punteggio, costo, pid)`.
+
+### 3.9 Offline Router Evaluation (`regista report` / `bilancio`)
+
+Implemented in `calcola_confronto_router()` (`scripts/estensioni.py`) and exported via `esporta_bilancio()` (`scripts/regista.py`). Runs entirely offline at zero token cost from `registro.jsonl` (and optional `preferenze.jsonl` when present).
+
+1. **Observed quota cost** per routed delegation $i$ (grouping all worker attempts, cascade jumps, and attached `verificatore` calls by `id`; excluding `prova: true`, `diretta: true`, `controllo-rotto`, `config`-only, pre-router records, orphan verifiers, and—when `misura.escludi_forzati` is `true`—forced `--model` runs, each reported in an explicit exclusion count):
+   $$C_{\text{obs}}(i) = \sum_{k \in \text{attempts}(i)} \lambda_{g(k)} \cdot \text{peso}_{b(k)} \cdot T_{\text{eq},k}, \qquad C_{\text{obs,base}}(i) = \sum_{k \in \text{attempts}(i)} \text{base\_lambda}_{g(k)} \cdot \text{peso}_{b(k)} \cdot T_{\text{eq},k}$$
+   Comparing $C_{\text{obs}}$ alongside $C_{\text{obs,base}}$ separates routing quality from transient quota scarcity fluctuations.
+2. **Counterfactual baselines**:
+   - **Strong baseline** (`misura.baseline_forte`, default `"gemini-neon:high"`, overridable per invocation via `--baseline ARM`): uses real tokens and outcome when delegation $i$ ran on the strong arm, otherwise rescales observed tokens via the ratio of `_stima()` token medians between the strong arm and the executed arm in the same macro-category and estimates quality from the current Beta posterior (plus `preferenze.jsonl` when available).
+   - **Cheapest eligible baseline**: selects the lowest quota-cost arm passing the delegation's offline hard filters (tools, vision, context cap) with $q \ge q_{\min} - \text{tolleranza\_q}$ (cascade tolerance) and estimates its cost and quality with the same method.
+3. **Savings, PGR, and APGR-Q curve**:
+   $$\text{Savings vs. strong} = 1 - \frac{\sum_i C_{\text{obs}}(i)}{\sum_i \hat{C}_{\text{forte}}(i)}, \qquad \text{PGR} = \frac{Q_{\text{router}} - Q_{\text{econ}}}{Q_{\text{forte}} - Q_{\text{econ}}}$$
+   When $Q_{\text{forte}} - Q_{\text{econ}} < 0.02$, PGR is reported as `N/A (insufficient quality gap)`. Sweeping a virtual quality threshold $\tau$ across 10 grid points from `0.60` to `0.96` simulates offline arm selection on the same $N$ delegations, producing $(c(\tau), \text{PGR}(\tau))$ where $c = \hat{C}/\hat{C}_{\text{forte}} \in [0, 1]$. Integrating with the trapezoidal rule over `misura.apgr_fascia_costo` (default `[0.2, 0.8]`, normalized by band width) yields **APGR-Q** $\in [0, 1]$.
+4. **Transparency and CLI flags**: the report prints a 3-row summary table, PGR/APGR-Q, a 5-point curve excerpt, exclusion counts, a low-sample warning below `misura.campioni_min_confronto` (`10`), and a methodology note stating direct vs. counterfactual counts (and that counterfactual quality shares the router's Beta model until empirical benchmark/preference data accumulate). Use `--no-compare` (`--senza-confronto`) to omit the section, `--baseline ARM` to override the strong baseline, and `--json` / `--export md|csv` for structured output.
 
 ---
 
@@ -221,6 +241,10 @@ All defaults below come from `config.example.json` (code fallbacks noted in pare
 | `instradamento.qualita.decadimento` | `0.98` | Per-event geometric decay factor $\gamma$ |
 | `instradamento.qualita.accettazione_implicita_ore` | `24` | Hours before an unrated `ok` run gets implicit credit |
 | `instradamento.qualita.accettazione_implicita_peso` | `0.5` | Positive weight of implicit acceptance |
+| `instradamento.qualita.peso_controllo_banale` | `0.35` | Information weight $u_{\text{banale}}$ for trivial `exit 0` checks |
+| `instradamento.qualita.peso_giudice` | `0.8` | Information weight $u_{\text{giudice}}$ for continuous judge scores |
+| `instradamento.qualita.pattern_controllo_banale` | `^\s*(test\s+-[efds]\|ls\b\|true\b\|...)` | Regex matching existence/syntax-only verify commands |
+| `instradamento.qualita.output_banale_max_caratteri` | `16` | Max output length for an `exit 0` check to be classified trivial |
 | `instradamento.qualita.q_min` | `facile:0.7, media:0.8, difficile:0.88, esame:0.92, finale:0.92` | Minimum eligible quality probability |
 | `instradamento.qualita.effort_base` | `{"media": "medium"}` | P10 base-effort cap per difficulty |
 | `instradamento.costo.w_t_per_minuto` | `2` | Time cost weight $w_t$ per minute |
@@ -246,10 +270,31 @@ All defaults below come from `config.example.json` (code fallbacks noted in pare
 | `instradamento.rete_giu` | `esiti:3, minuti:10, fornitori_min:2` | Global network outage stop condition |
 | `instradamento.inventario.giorni_validita` | `7` | Days a `KO` ping excludes an arm (`paralleli_ping: 4`) |
 | `instradamento.verificatore` | `10 text/code categories, max_caratteri:40000` | Cross-family verifier allowlist and prompt cap (P11) |
+| `instradamento.verificatore.campione_probabilita` | `0.2` | Deterministic 1-in-N sampling probability on passing `--verify` runs |
+| `instradamento.verificatore.voto_continuo` | `true` | Request continuous `0.0–1.0` judge score instead of binary `OK`/`KO` |
+| `instradamento.verificatore.soglia_voto_ok` | `0.6` | Score threshold for explicit `--criteria` `ok` vs `ko` |
+| `instradamento.verificatore.cascata_su_campione` | `false` | If `false`, sampled judge is observational only (no cascade) |
+| `instradamento.verificatore.budget_campione_giorno` | `10` | Daily cap on sampled judge calls |
 | `esecuzione.inattivita_minuti` | `5` (`remotion:20, 3d:20`) | Idle timeout before CPU check and termination |
 | `esecuzione.cache_quote_secondi` | `120` | Quota cache TTL in seconds |
 | `esecuzione.riprova_quota_senza_orario_minuti` | `60` | Base backoff (minutes) when reset timestamp is missing |
 | `esecuzione.max_caratteri_lavoro_parziale` | `20000` | Max partial-output characters passed on handover |
+| `misura.confronto_attivo` | `true` | Enable router vs. baseline comparison in `regista report` / `bilancio` |
+| `misura.baseline_forte` | `"gemini-neon:high"` | Strong reference arm for counterfactual cost/quality comparison |
+| `misura.apgr_fascia_costo` | `[0.2, 0.8]` | Normalized quota-cost interval for APGR-Q trapezoidal integration |
+| `misura.escludi_forzati` | `true` | Exclude forced `--model` delegations from router comparison metrics |
+| `misura.campioni_min_confronto` | `10` | Minimum routed delegations before suppressing low-significance warning |
+| `instradamento.cache.attiva` | `true` | Enable exact response cache for tool-free tasks in `categorie_ammesse` (`--no-cache` bypasses; `regista cache stats\|clear`) |
+| `instradamento.cache.ttl_ore` | `168` | Cache entry TTL in hours (7 days); entries are `0600` under `0700` `<data_dir>/cache/` |
+| `instradamento.cache.max_mb` | `50` | Maximum cache disk footprint in MB (evicts expired first, then LRU) |
+| `instradamento.cache.categorie_ammesse` | `["serie","sintesi","verifica","documenti","dati","email"]` | Categories eligible for exact caching (only when `strumenti == false`) |
+| `instradamento.cache.pattern_sensibili` | `(?i)(password\|api[_-]?key\|secret\|bearer\|\.env\|private[_-]?key)` | Regex on task/input/criteria that bypasses cache read and write |
+| `instradamento.accorpamento.attivo` | `true` | Enable explicit JSONL batch concatenation via `operaio-agy --batch FILE.jsonl` (`{id, compito, input?, out?}`) |
+| `instradamento.accorpamento.categorie` | `["serie"]` | Categories eligible for batch concatenation |
+| `instradamento.accorpamento.max_elementi` | `8` | Maximum items packed into a single batch call |
+| `instradamento.accorpamento.max_token_elemento` | `1500` | Maximum estimated tokens per batched item (larger items run singly) |
+| `instradamento.accorpamento.contesto_frazione_max` | `0.35` | Maximum input context fraction for a concatenated batch |
+| `instradamento.accorpamento.riprova_singoli_su_errore` | `true` | Fall back to single execution only for missing/malformed items after batch split |
 
 ---
 

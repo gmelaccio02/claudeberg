@@ -672,7 +672,7 @@ def _stima_token_prompt(L, msgs, c=None):
     return max(1, len(testo) // 3) + 64
 
 
-def chiedi(c, L, testo, livello, sistema):
+def chiedi(c, L, testo, livello, sistema, uso_out=None):
     livelli = L.get("livelli") or DEFAULT_LIVELLI
     lv = livelli.get(livello) or livelli.get("basso") or DEFAULT_LIVELLI["basso"]
     msgs = []
@@ -733,6 +733,8 @@ def chiedi(c, L, testo, livello, sistema):
         tocca(c, path_uso)
     sys.stdout.write("\n")
     if uso:
+        if isinstance(uso_out, dict):
+            uso_out.update(uso)
         sys.stderr.write("\n[uso] input=%s output=%s\n" % (uso.get("prompt_tokens", 0), uso.get("completion_tokens", 0)))
     return "".join(risposta)
 
@@ -1341,6 +1343,7 @@ def main(argv=None):
     p.add_argument("--system", "--sistema", dest="sistema", default=None)
     p.add_argument("--input", dest="inputs", action="extend", nargs="+", default=[])
     p.add_argument("--force", "--forza", dest="forza", action="store_true")
+    p.add_argument("--category", "--categoria", dest="categoria", default="diretta")
     ns = p.parse_args(a)
 
     testo = ns.testo
@@ -1377,12 +1380,38 @@ def main(argv=None):
     if not ok:
         print("OCCUPATO: " + msg, file=sys.stderr)
         return OCCUPATO
+    t0 = time.time()
+    uso_raw = {}
+    esito = "ok"
+    dett = ""
     try:
-        chiedi(c, L, testo, ns.livello, ns.sistema)
+        chiedi(c, L, testo, ns.livello, ns.sistema, uso_out=uso_raw)
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as e:
+        esito = "errore"
+        dett = str(e)[:200]
         print(t("qwen.server_err", err=e), file=sys.stderr)
-        return 1
-    return 0
+    durata_s = round(time.time() - t0, 1)
+    uso = None
+    if isinstance(uso_raw, dict):
+        inp = uso_raw.get("prompt_tokens") or uso_raw.get("input") or 0
+        out = uso_raw.get("completion_tokens") or uso_raw.get("output") or 0
+        if inp or out:
+            uso = {"input": inp, "output": out}
+    mod_nome = os.path.basename(modello_corrente(c) or _percorso_modello(L))
+    R.registra(c, {
+        "id": "qwen-" + R.nuovo_id() if hasattr(R, "nuovo_id") else ("qwen-%d" % int(t0 * 1000)),
+        "fornitore": "locale-qwen",
+        "modello": mod_nome,
+        "livello": ns.livello,
+        "esito": esito,
+        "durata_s": durata_s,
+        "uso": uso,
+        "categoria": ns.categoria,
+        "diretta": True,
+        "compito": testo[:140],
+        "dettaglio": dett,
+    })
+    return 0 if esito == "ok" else 1
 
 
 if __name__ == "__main__":
