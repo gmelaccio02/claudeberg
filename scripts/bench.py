@@ -543,6 +543,34 @@ def aggregate_results(cfg: dict, estensioni_mod, results: list[dict]) -> tuple[l
     return summary, n0
 
 
+def aggregate_arm_results(cfg: dict, estensioni_mod, results: list[dict]) -> tuple[list[dict], float]:
+    """Aggregate run results into (profile, effort, category) rows with proposed Bayesian q."""
+    n0 = get_priore_n0(cfg)
+    grouped: dict[tuple[str, str, str], list[dict]] = {}
+    for r in results:
+        grouped.setdefault((r["profile"], r["effort"], r["category"]), []).append(r)
+
+    summary = []
+    for (pid, effort, cat), items in sorted(grouped.items()):
+        total = len(items)
+        passed = sum(1 for x in items if x.get("passed"))
+        q_curr = current_q(cfg, estensioni_mod, pid, cat)
+        q_prop = round((n0 * q_curr + passed) / (n0 + total), 4)
+        summary.append(
+            {
+                "profile": pid,
+                "effort": effort,
+                "category": cat,
+                "passed": passed,
+                "total": total,
+                "q_current": q_curr,
+                "q_proposed": q_prop,
+                "delta": round(q_prop - q_curr, 4),
+            }
+        )
+    return summary, n0
+
+
 def format_summary_table(summary: list[dict]) -> str:
     if not summary:
         return t("bench.no_results")
@@ -640,6 +668,7 @@ def apply_proposals(
     config_path: Path,
     summary: list[dict],
     assume_yes: bool = False,
+    arm_summary: list[dict] | None = None,
 ) -> tuple[bool, Path | None, list[str]]:
     """Apply proposed q scores ONLY to instradamento.capacita with backup and valida()."""
     if not summary:
@@ -674,6 +703,20 @@ def apply_proposals(
             entry["q"] = q_map
         q_map[r["category"]] = r["q_proposed"]
 
+    if arm_summary:
+        for r in arm_summary:
+            pid = r["profile"]
+            entry = cap_section.setdefault(pid, {})
+            qb_map = entry.setdefault("q_braccio", {})
+            if not isinstance(qb_map, dict):
+                qb_map = {}
+                entry["q_braccio"] = qb_map
+            eff_map = qb_map.setdefault(r["effort"], {})
+            if not isinstance(eff_map, dict):
+                eff_map = {}
+                qb_map[r["effort"]] = eff_map
+            eff_map[r["category"]] = r["q_proposed"]
+
     errors = regista_mod.valida(new_cfg)
     if errors:
         return False, None, errors
@@ -689,6 +732,182 @@ def apply_proposals(
     regista_mod.scrivi_testo_atomico(str(config_path), serialized)
     _chmod_private(config_path)
     return True, backup_path, []
+
+
+def _select_pairwise_judge(cfg: dict, estensioni_mod, arm_a: dict, arm_b: dict, forced: str | None = None) -> dict | None:
+    """Pick a judge arm from a different family than both arm_a and arm_b."""
+    fam_a = estensioni_mod.famiglia(cfg, arm_a["profile"])
+    fam_b = estensioni_mod.famiglia(cfg, arm_b["profile"])
+    pref_cfg = (cfg.get("instradamento") or {}).get("preferenze") or {}
+    ver_cfg = (cfg.get("instradamento") or {}).get("verificatore") or {}
+    candidates = []
+    if forced:
+        candidates.append(forced)
+    if pref_cfg.get("giudice"):
+        candidates.append(pref_cfg["giudice"])
+    for item in ver_cfg.get("ordine") or []:
+        candidates.append(item)
+    for cand in ("gemini-hydrogen:low", "sonnet-agy:low", "gpt-6-luna:low"):
+        if cand not in candidates:
+            candidates.append(cand)
+    for cand in candidates:
+        if ":" not in str(cand):
+            continue
+        pid, eff = str(cand).split(":", 1)
+        br = estensioni_mod.risolvi_braccio(cfg, pid, eff)
+        if not br or br.get("fornitore") not in (cfg.get("fornitori") or {}):
+            continue
+        fam_j = estensioni_mod.famiglia(cfg, pid)
+        if fam_j not in (fam_a, fam_b):
+            return br
+    return None
+
+
+def _parse_pairwise_verdict(text: str) -> str | None:
+    """Parse '1', '2', or 'PAREGGIO' from blind judge output."""
+    if not text:
+        return None
+    up = text.strip().upper()
+    if "PAREGGIO" in up or "TIE" in up or "DRAW" in up:
+        return "pareggio"
+    for line in up.splitlines():
+        s = line.strip()
+        if s in ("1", "RISPOSTA 1", "A"):
+            return "1"
+        if s in ("2", "RISPOSTA 2", "B"):
+            return "2"
+    m = re.search(r"\b([12])\b", up)
+    return m.group(1) if m else None
+
+
+def _run_arm_for_pairwise(regista_mod, cfg: dict, config_path: Path, arm: dict, task: dict, idx: int, supports_note: bool) -> dict:
+    """Run one arm on a task and capture answer text + check pass status."""
+    run_id = f"bench-pair-{idx:03d}-{uuid.uuid4().hex[:6]}"
+    env = dict(os.environ)
+    env["REGISTA_CONFIG"] = str(config_path)
+    with tempfile.TemporaryDirectory(prefix="regista-pair-") as tmp_str:
+        workdir = Path(tmp_str)
+        _copy_task_files(task["dir"], workdir)
+        answer_path = workdir / "answer.txt"
+        cmd = [
+            sys.executable, str(REGISTA_PY), "run", task["prompt"],
+            "--provider", arm["provider"], "--model", arm["profile"], "--effort", arm["effort"],
+            "--category", task["categoria"], "--cwd", str(workdir), "--out", str(answer_path), "--name", run_id,
+        ]
+        if supports_note:
+            cmd.extend(["--note", "bench"])
+        if task["strumenti"] and task.get("check"):
+            cmd.extend(["--verify", _quote_cmd([sys.executable, task["check"]])])
+        run_timeout = max(30, int(task["timeout_s"]) + 30)
+        passed = False
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(REPO_ROOT), timeout=run_timeout)
+            passed = proc.returncode == 0
+            out_txt = answer_path.read_text(encoding="utf-8", errors="replace") if answer_path.exists() else proc.stdout
+        except Exception as exc:
+            out_txt = str(exc)
+        return {"passed": passed, "text": (out_txt or "").strip()}
+
+
+def run_pairwise(regista_mod, estensioni_mod, cfg: dict, config_path: Path, tasks: list[dict], arms: list[dict], args) -> int:
+    """Execute blind pairwise comparisons (RouteLLM-style) and append to preferenze.jsonl."""
+    import random
+    pref_cfg = (cfg.get("instradamento") or {}).get("preferenze") or {}
+    ref_key = pref_cfg.get("braccio_riferimento") or "gemini-neon:high"
+    ref_arm = next((a for a in arms if f"{a['profile']}:{a['effort']}" == ref_key), None)
+    if not ref_arm and ":" in ref_key:
+        rpid, reff = ref_key.split(":", 1)
+        br = estensioni_mod.risolvi_braccio(cfg, rpid, reff)
+        if br and br.get("fornitore") in (cfg.get("fornitori") or {}):
+            ref_arm = {"profile": rpid, "effort": reff, "provider": br["fornitore"]}
+    if not ref_arm:
+        print(t("bench.pairwise_no_ref", ref=ref_key), file=sys.stderr)
+        return 1
+
+    eco_arms = [a for a in arms if f"{a['profile']}:{a['effort']}" != ref_key]
+    if not eco_arms:
+        print(t("bench.no_arms"), file=sys.stderr)
+        return 1
+
+    n_samples = args.samples if args.samples is not None else int(pref_cfg.get("compiti_settimanali", 6))
+    chosen_tasks = tasks[:max(1, n_samples)]
+    rng = random.Random(42)
+
+    if args.dry_run:
+        print(t("bench.pairwise_dry_hdr", n=len(chosen_tasks), ref=ref_key))
+        for i, task in enumerate(chosen_tasks):
+            arm_a = eco_arms[i % len(eco_arms)]
+            judge = _select_pairwise_judge(cfg, estensioni_mod, arm_a, ref_arm, args.judge)
+            j_key = f"{judge['pid']}:{judge['effort_nome']}" if judge else "none"
+            print(f"  [{i+1}] {arm_a['profile']}:{arm_a['effort']} vs {ref_key} | {task['categoria']}/{task['name']} | judge={j_key}")
+        return 0
+
+    supports_note = _regista_run_supports_note(os.environ)
+    pref_fname = pref_cfg.get("file") or "preferenze.jsonl"
+    pref_path = Path(regista_mod.cartella_dati(cfg)) / pref_fname
+    pref_path.parent.mkdir(parents=True, exist_ok=True)
+
+    for i, task in enumerate(chosen_tasks):
+        arm_a = eco_arms[i % len(eco_arms)]
+        key_a = f"{arm_a['profile']}:{arm_a['effort']}"
+        res_a = _run_arm_for_pairwise(regista_mod, cfg, config_path, arm_a, task, i + 1, supports_note)
+        res_b = _run_arm_for_pairwise(regista_mod, cfg, config_path, ref_arm, task, i + 1, supports_note)
+
+        swapped = bool(rng.randint(0, 1))
+        judge_key = None
+        if task.get("strumenti") and res_a["passed"] != res_b["passed"]:
+            winner = "a" if res_a["passed"] else "b"
+        else:
+            judge = _select_pairwise_judge(cfg, estensioni_mod, arm_a, ref_arm, args.judge)
+            if not judge:
+                winner = "pareggio"
+            else:
+                judge_key = f"{judge['pid']}:{judge['effort_nome']}"
+                r1, r2 = (res_b["text"], res_a["text"]) if swapped else (res_a["text"], res_b["text"])
+                if hasattr(estensioni_mod, "incapsula_dati"):
+                    r1 = estensioni_mod.incapsula_dati(r1, "risposta_1")
+                    r2 = estensioni_mod.incapsula_dati(r2, "risposta_2")
+                prompt = t("bench.pairwise_judge_prompt", task=task["prompt"], r1=r1, r2=r2)
+                with tempfile.TemporaryDirectory(prefix="regista-judge-") as jtmp:
+                    j_out = Path(jtmp) / "judge.txt"
+                    j_cmd = [
+                        sys.executable, str(REGISTA_PY), "run", prompt,
+                        "--provider", judge["fornitore"], "--model", judge["pid"], "--effort", judge["effort_nome"],
+                        "--cwd", jtmp, "--out", str(j_out), "--name", f"bench-judge-{i+1:03d}",
+                    ]
+                    if supports_note:
+                        j_cmd.extend(["--note", "bench"])
+                    env = dict(os.environ)
+                    env["REGISTA_CONFIG"] = str(config_path)
+                    j_proc = subprocess.run(j_cmd, capture_output=True, text=True, env=env, cwd=str(REPO_ROOT), timeout=120)
+                    j_txt = j_out.read_text(encoding="utf-8", errors="replace") if j_out.exists() else j_proc.stdout
+                verdict = _parse_pairwise_verdict(j_txt)
+                if verdict == "1":
+                    winner = "b" if swapped else "a"
+                elif verdict == "2":
+                    winner = "a" if swapped else "b"
+                else:
+                    winner = "pareggio"
+
+        entry = {
+            "quando": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "compito": f"{task['categoria']}/{task['name']}",
+            "categoria": task["categoria"],
+            "macro": estensioni_mod.macro_di(cfg, task["categoria"]),
+            "difficolta": task.get("difficolta", "media"),
+            "braccio_a": key_a,
+            "braccio_b": ref_key,
+            "vincitore": winner,
+            "giudice": judge_key,
+            "ordine_scambiato": swapped,
+            "check_a": res_a["passed"],
+            "check_b": res_b["passed"],
+        }
+        with open(pref_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        _chmod_private(pref_path)
+        print(f"  [{i+1}/{len(chosen_tasks)}] {key_a} vs {ref_key} -> {winner} (judge={judge_key or 'check.py'})")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -743,6 +962,13 @@ def build_parser() -> argparse.ArgumentParser:
         help=t("bench.help_apply"),
     )
     parser.add_argument(
+        "--by-arm",
+        "--per-braccio",
+        dest="by_arm",
+        action="store_true",
+        help=t("bench.help_apply"),
+    )
+    parser.add_argument(
         "--yes",
         "-y",
         dest="yes",
@@ -772,6 +998,28 @@ def build_parser() -> argparse.ArgumentParser:
         dest="config",
         default=None,
         help=t("bench.help_config"),
+    )
+    parser.add_argument(
+        "--pairwise",
+        "--coppie",
+        dest="pairwise",
+        action="store_true",
+        help=t("bench.help_pairwise"),
+    )
+    parser.add_argument(
+        "--samples",
+        "--campioni",
+        dest="samples",
+        type=int,
+        default=None,
+        help=t("bench.help_samples"),
+    )
+    parser.add_argument(
+        "--judge",
+        "--giudice",
+        dest="judge",
+        default=None,
+        help=t("bench.help_judge"),
     )
     return parser
 
@@ -820,6 +1068,10 @@ def main(argv: list[str] | None = None) -> int:
     if errors:
         print(t("common.invalid_config_hdr", errors="\n- ".join(errors)), file=sys.stderr)
         return 2
+
+    if args.pairwise:
+        arms = discover_arms(cfg, estensioni_mod, profiles=args.profiles)
+        return run_pairwise(regista_mod, estensioni_mod, cfg, config_path, tasks, arms, args)
 
     try:
         arms = discover_arms(cfg, profiles_filter=profiles or None)
@@ -899,6 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
         results = [indexed_results[i] for i in sorted(indexed_results)]
 
     summary, n0 = aggregate_results(cfg, estensioni_mod, results)
+    arm_summary, _ = aggregate_arm_results(cfg, estensioni_mod, results)
     print(t("bench.results_hdr", n0=n0))
     print(format_summary_table(summary))
 
@@ -910,7 +1163,13 @@ def main(argv: list[str] | None = None) -> int:
         print(t("bench.report_written", path=report_path))
 
     if args.apply:
-        applied, backup_path, val_errors = apply_proposals(regista_mod, config_path, summary, assume_yes=args.yes)
+        applied, backup_path, val_errors = apply_proposals(
+            regista_mod,
+            config_path,
+            summary,
+            assume_yes=args.yes,
+            arm_summary=arm_summary if args.by_arm else None,
+        )
         if val_errors:
             print(t("common.refuse_invalid_config", errors="\n- ".join(val_errors)), file=sys.stderr)
             return 1

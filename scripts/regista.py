@@ -2894,6 +2894,15 @@ def cmd_stato(a):
             entries=len(inv.get("voci") or {}),
             ko=ko,
         ))
+        pref_cfg = (cfg["instradamento"].get("preferenze") or {})
+        if pref_cfg.get("attivo", True):
+            pref_path = os.path.join(cartella_dati(cfg), pref_cfg.get("file") or "preferenze.jsonl")
+            if not os.path.exists(pref_path):
+                print(t("regista.status_pairwise_never"))
+            else:
+                age_days = (time.time() - os.path.getmtime(pref_path)) / 86400.0
+                if age_days >= 7.0:
+                    print(t("regista.status_pairwise_reminder", days=int(age_days)))
     else:
         print(t("regista.status_routing_classic"))
     reg = os.path.join(cartella_dati(cfg), "registro.jsonl")
@@ -3348,6 +3357,22 @@ def _valida_instradamento(cfg, errori, demo=False):
         for k in ("contesto_k", "velocita"):
             if k in c:
                 num("capacita.%s" % pid, k, c[k], mn=0.001)
+        if "q" in c:
+            if not isinstance(c["q"], dict):
+                errori.append(t("valida.must_be_object", path="%s.capacita.%s.q" % (P, pid)))
+            else:
+                for ck, qv in c["q"].items():
+                    num("capacita.%s.q" % pid, ck, qv, mn=0.0, mx=1.0)
+        if "q_braccio" in c:
+            if not isinstance(c["q_braccio"], dict):
+                errori.append(t("valida.must_be_object", path="%s.capacita.%s.q_braccio" % (P, pid)))
+            else:
+                for eff_k, cat_map in c["q_braccio"].items():
+                    if not isinstance(cat_map, dict):
+                        errori.append(t("valida.must_be_object", path="%s.capacita.%s.q_braccio.%s" % (P, pid, eff_k)))
+                    else:
+                        for ck, qv in cat_map.items():
+                            num("capacita.%s.q_braccio.%s" % (pid, eff_k), ck, qv, mn=0.0, mx=1.0)
         if "peso" in c:
             num("capacita.%s" % pid, "peso", c["peso"], mn=0)
     mc = sez("macro_categorie")

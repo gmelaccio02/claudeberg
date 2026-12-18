@@ -94,6 +94,8 @@ Before scoring, `_filtro_braccio()` (`scripts/estensioni.py`) eliminates an arm 
 
 ### 3.4 Quality Probability $q$ (Beta-Bernoulli Prior + P7 Learning)
 
+`pianifica()` resolves the prior $p_0$ in order: (1) calibrated `instradamento.capacita.<pid>.q_braccio.<effort>.<category>`, (2) `instradamento.capacita.<pid>.q.<category>` shifted in log-odds space by $\Delta_{\text{effort}}$ relative to `medium`, (3) `p0_da_margine()`. Pairwise preferences from `regista bench --pairwise` (`preferenze.jsonl`) are fused into `statistiche()` as weighted Beta pseudo-observations (`instradamento.preferenze.peso`, default `0.75`).
+
 For each surviving arm on `(categoria, macro, difficulty)`:
 
 1. **Effort-adjusted score and margin**:
