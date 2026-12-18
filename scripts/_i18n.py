@@ -324,6 +324,14 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "{path}: must be an integer between {lo} and {hi}",
         "it": "{path}: deve essere un intero tra {lo} e {hi}",
     },
+    "valida.apgr_band": {
+        "en": "{path}: must be a list of two numbers [lo, hi] with 0 <= lo < hi <= 1",
+        "it": "{path}: deve essere una lista di due numeri [lo, hi] con 0 <= lo < hi <= 1",
+    },
+    "valida.baseline_arm_format": {
+        "en": "{path}: must be a non-empty 'profile:effort' arm key",
+        "it": "{path}: deve essere una chiave braccio non vuota 'profilo:effort'",
+    },
     "valida.must_be_number_bounds": {
         "en": "{path}: must be a number{lo}{hi}",
         "it": "{path}: deve essere un numero{lo}{hi}",
@@ -1254,6 +1262,14 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "- Estimated director quota saved (including {start} startup overhead per avoided worker): **{saved}** tokens.",
         "it": "- Stima token risparmiati sull'account principale (inclusi {start} di avvio per operaio evitato): **{saved}** token.",
     },
+    "regista.report_md_cmp_title": {
+        "en": "## Router Comparison vs. Baselines",
+        "it": "## Confronto Router contro Baseline",
+    },
+    "regista.report_md_cmp_curve_title": {
+        "en": "### Cost-Quota / Quality Curve (APGR-Q)",
+        "it": "### Curva Costo-Quota / Qualità (APGR-Q)",
+    },
     "regista.report_exported": {
         "en": "Report exported ({fmt}): {dest}",
         "it": "Bilancio esportato ({fmt}): {dest}",
@@ -1423,6 +1439,14 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "destination file for --export",
         "it": "file di destinazione per --export",
     },
+    "regista.help_no_compare": {
+        "en": "omit router vs. baseline comparison from report",
+        "it": "ometti il confronto del router contro le baseline dal bilancio",
+    },
+    "regista.help_baseline": {
+        "en": "override strong baseline arm for comparison (e.g. gemini-neon:high)",
+        "it": "sovrascrivi il braccio forte di riferimento (es. gemini-neon:high)",
+    },
     "regista.help_cmd_plan": {
         "en": "manage shared plans (new|show|mark) (alias: piano)",
         "it": "piani condivisi (nuovo|mostra|segna) (alias: plan)",
@@ -1547,6 +1571,126 @@ MESSAGGI: dict[str, dict[str, str]] = {
     "estensioni.report_suggestion": {
         "en": "SUGGESTION: {msg}",
         "it": "SUGGERIMENTO: {msg}",
+    },
+    "estensioni.report_cmp_header": {
+        "en": "\nRouter comparison vs. baselines (strong: {baseline}, {n} routed delegations):",
+        "it": "\nConfronto router contro baseline (forte: {baseline}, {n} deleghe instradate):",
+    },
+    "estensioni.report_cmp_empty": {
+        "en": "\nRouter comparison: no routed delegations in the last {days} days.",
+        "it": "\nConfronto router: nessuna delega instradata negli ultimi {days} giorni.",
+    },
+    "estensioni.report_cmp_low_samples": {
+        "en": "  NOTE: low statistical significance ({n} < {min} minimum delegations).",
+        "it": "  NOTA: bassa significatività statistica ({n} < {min} deleghe minime).",
+    },
+    "estensioni.report_cmp_fallback": {
+        "en": "  NOTE: configured baseline '{req}' unavailable; using '{eff}'.",
+        "it": "  NOTA: baseline configurata '{req}' non disponibile; uso '{eff}'.",
+    },
+    "estensioni.report_cmp_col_policy": {
+        "en": "Policy",
+        "it": "Strategia",
+    },
+    "estensioni.report_cmp_col_cost": {
+        "en": "Quota cost",
+        "it": "Costo-quota",
+    },
+    "estensioni.report_cmp_col_cost_base": {
+        "en": "Base cost",
+        "it": "Costo base",
+    },
+    "estensioni.report_cmp_col_savings": {
+        "en": "Savings vs strong",
+        "it": "Risparmio vs forte",
+    },
+    "estensioni.report_cmp_col_success": {
+        "en": "Success",
+        "it": "Successo",
+    },
+    "estensioni.report_cmp_row_econ": {
+        "en": "Cheapest eligible",
+        "it": "Economico ammesso",
+    },
+    "estensioni.report_cmp_row_router": {
+        "en": "Current router",
+        "it": "Router attuale",
+    },
+    "estensioni.report_cmp_row_strong": {
+        "en": "Strong ({arm})",
+        "it": "Forte ({arm})",
+    },
+    "estensioni.report_cmp_pgr": {
+        "en": "  PGR: {pgr}   |   APGR-Q [{lo:.1f}-{hi:.1f}]: {apgr}",
+        "it": "  PGR: {pgr}   |   APGR-Q [{lo:.1f}-{hi:.1f}]: {apgr}",
+    },
+    "estensioni.report_cmp_na": {
+        "en": "N/A",
+        "it": "N/D",
+    },
+    "estensioni.report_cmp_na_gap": {
+        "en": "N/A (insufficient quality gap)",
+        "it": "N/D (gap qualità insufficiente)",
+    },
+    "estensioni.report_cmp_na_eval": {
+        "en": "N/A (no evaluated delegations)",
+        "it": "N/D (nessuna delega valutata)",
+    },
+    "estensioni.report_cmp_curve_hdr": {
+        "en": "  Cost-quality curve (offline simulation, 5 points):",
+        "it": "  Curva costo-quota / qualità (simulazione offline, 5 punti):",
+    },
+    "estensioni.report_cmp_curve_col_tau": {
+        "en": "tau",
+        "it": "tau",
+    },
+    "estensioni.report_cmp_curve_col_c": {
+        "en": "cost/strong",
+        "it": "costo/forte",
+    },
+    "estensioni.report_cmp_curve_col_q": {
+        "en": "est. q",
+        "it": "q stim.",
+    },
+    "estensioni.report_cmp_curve_col_pgr": {
+        "en": "PGR",
+        "it": "PGR",
+    },
+    "estensioni.report_cmp_excluded": {
+        "en": "  Excluded from comparison: {items}",
+        "it": "  Escluse dal confronto: {items}",
+    },
+    "estensioni.report_cmp_excl_prova": {
+        "en": "tests {n}",
+        "it": "prove {n}",
+    },
+    "estensioni.report_cmp_excl_diretta": {
+        "en": "direct {n}",
+        "it": "dirette {n}",
+    },
+    "estensioni.report_cmp_excl_verificatore": {
+        "en": "orphan verifiers {n}",
+        "it": "verificatori isolati {n}",
+    },
+    "estensioni.report_cmp_excl_controllo_rotto": {
+        "en": "broken check {n}",
+        "it": "controllo rotto {n}",
+    },
+    "estensioni.report_cmp_excl_config": {
+        "en": "config error {n}",
+        "it": "errore config {n}",
+    },
+    "estensioni.report_cmp_excl_pre_motore": {
+        "en": "pre-router {n}",
+        "it": "pre-motore {n}",
+    },
+    "estensioni.report_cmp_excl_forzato": {
+        "en": "forced --model {n}",
+        "it": "forzate --modello {n}",
+    },
+    "estensioni.report_cmp_transparency": {
+        "en": "  Methodology note: {eval}/{n} delegations have observed outcomes; direct observations: {obs_s} on strong, {obs_e} on cheapest (remaining counterfactual via Beta/token model; {ver} verifier call(s) included in router cost). Counterfactual estimates share the router's Beta model until empirical bench/preference data accumulate.",
+        "it": "  Nota metodologica: {eval}/{n} deleghe con esito osservato; osservazioni dirette: {obs_s} su forte, {obs_e} su economico (resto stimato via modello Beta/token; {ver} chiamata/e verificatore incluse nel costo router). Le stime controfattuali condividono il modello Beta del router finché non si accumulano dati empirici da bench/preferenze.",
     },
     "estensioni.plan_empty_name": {
         "en": "empty plan name",

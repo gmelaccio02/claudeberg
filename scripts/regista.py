@@ -2219,7 +2219,7 @@ def cmd_esegui(a):
     mtime_out = os.path.getmtime(out) if os.path.exists(out) else None
 
     def scrivi_risultato(testo_ris):
-        nonlocal out
+        nonlocal out, mtime_out
         cur = os.path.getmtime(out) if os.path.exists(out) else None
         if cur is not None and cur != mtime_out:
             cand = percorso_confinato(ris_dir, ident + ".risposta.md")
@@ -2228,6 +2228,7 @@ def cmd_esegui(a):
             out = cand
             print(t("regista.run_out_modified", out=out))
         scrivi_testo_atomico(out, testo_ris)
+        mtime_out = os.path.getmtime(out)  # le nostre scritture non contano come modifiche esterne
         return out
 
     escludi = set(x for x in (a.escludi or "").split(",") if x)
@@ -3264,6 +3265,32 @@ def valida(cfg, demo=False):
                         if "budget_ragionamento" in lv and not _e_num(lv["budget_ragionamento"]):
                             errori.append(t("valida.must_be_number", path="locale.livelli.%s.budget_ragionamento" % ln))
 
+    # misura (opzionale)
+    if "misura" in cfg:
+        mis = cfg["misura"]
+        if not isinstance(mis, dict):
+            errori.append(t("valida.must_be_object", path="misura"))
+        else:
+            if "costo_avvio_operaio_claude" in mis and (not _e_num(mis["costo_avvio_operaio_claude"]) or mis["costo_avvio_operaio_claude"] < 0):
+                errori.append(t("valida.must_be_number_ge0", path="misura.costo_avvio_operaio_claude"))
+            if "soglia_rifatti_percento" in mis and (not _e_num(mis["soglia_rifatti_percento"]) or not (0 <= mis["soglia_rifatti_percento"] <= 100)):
+                errori.append(t("valida.must_be_number_range", path="misura.soglia_rifatti_percento", lo=0, hi=100))
+            for bkey in ("confronto_attivo", "escludi_forzati"):
+                if bkey in mis and not isinstance(mis[bkey], bool):
+                    errori.append(t("valida.must_be_bool", path="misura.%s" % bkey))
+            if "baseline_forte" in mis:
+                bf = mis["baseline_forte"]
+                if not isinstance(bf, str) or ":" not in bf or not all(p.strip() for p in bf.split(":", 1)):
+                    errori.append(t("valida.baseline_arm_format", path="misura.baseline_forte"))
+            if "apgr_fascia_costo" in mis:
+                fc = mis["apgr_fascia_costo"]
+                if not (isinstance(fc, list) and len(fc) == 2 and all(_e_num(x) for x in fc) and 0 <= fc[0] < fc[1] <= 1):
+                    errori.append(t("valida.apgr_band", path="misura.apgr_fascia_costo"))
+            if "campioni_min_confronto" in mis:
+                cm = mis["campioni_min_confronto"]
+                if not _e_num(cm) or int(cm) != cm or cm < 1:
+                    errori.append(t("valida.must_be_number_bounds", path="misura.campioni_min_confronto", lo=" >= 1", hi=""))
+
     _valida_instradamento(cfg, errori, demo=demo)
     return errori
 
@@ -4087,11 +4114,11 @@ def cmd_category(a):
     return 2
 
 
-def esporta_bilancio(cfg, giorni, fmt):
-    """Export report data in CSV or Markdown including unused-quota token value estimate."""
+def esporta_bilancio(cfg, giorni, fmt, confronta=None, baseline=None):
+    """Export report data in CSV or Markdown including unused-quota token value and router comparison."""
     X = _x()
     lang = _lingua(cfg)
-    b = X.calcola_bilancio(sys.modules[__name__], cfg, giorni)
+    b = X.calcola_bilancio(sys.modules[__name__], cfg, giorni, confronta=confronta, baseline=baseline)
     limite = ora() - dt.timedelta(days=giorni)
     voci = []
     for v in X._registro(sys.modules[__name__], cfg):
@@ -4152,12 +4179,49 @@ def esporta_bilancio(cfg, giorni, fmt):
         "unused_quota_tokens": b["token_elaborati_fuori_da_claude"],
     }
 
+    cmp_data = b.get("confronto_router")
+
     if fmt == "csv":
         buf = io.StringIO()
         cols = [
             "provider", "delegations", "ok", "failovers", "quality_ok", "quality_redone",
             "avg_duration_s", "tokens_input", "tokens_output", "tokens_total", "unused_quota_tokens",
         ]
+        if cmp_data is not None:
+            cmp_cols = [
+                "router_baseline", "router_delegations", "router_quota_cost", "router_quota_cost_base",
+                "baseline_strong_cost", "baseline_econ_cost", "savings_vs_strong_pct",
+                "router_success", "baseline_strong_success", "baseline_econ_success",
+                "router_pgr", "router_apgr_q",
+            ]
+            cols.extend(cmp_cols)
+            for row in righe_dati:
+                for ck in cmp_cols:
+                    row[ck] = ""
+            rg = cmp_data["righe"]
+            tot_row.update({
+                "router_baseline": cmp_data["baseline_forte_effettiva"],
+                "router_delegations": cmp_data["deleghe_confrontate"],
+                "router_quota_cost": rg["router"]["costo_quota"] if cmp_data["deleghe_confrontate"] else "",
+                "router_quota_cost_base": rg["router"]["costo_quota_base"] if cmp_data["deleghe_confrontate"] else "",
+                "baseline_strong_cost": rg["forte"]["costo_quota"] if cmp_data["deleghe_confrontate"] else "",
+                "baseline_econ_cost": rg["economico"]["costo_quota"] if cmp_data["deleghe_confrontate"] else "",
+                "savings_vs_strong_pct": (
+                    rg["router"]["risparmio_vs_forte_pct"]
+                    if rg["router"]["risparmio_vs_forte_pct"] is not None else ""
+                ),
+                "router_success": (
+                    rg["router"]["successo"] if rg["router"]["successo"] is not None else ""
+                ),
+                "baseline_strong_success": (
+                    rg["forte"]["successo"] if rg["forte"]["successo"] is not None else ""
+                ),
+                "baseline_econ_success": (
+                    rg["economico"]["successo"] if rg["economico"]["successo"] is not None else ""
+                ),
+                "router_pgr": cmp_data["pgr"] if cmp_data["pgr"] is not None else "",
+                "router_apgr_q": cmp_data["apgr_q"] if cmp_data["apgr_q"] is not None else "",
+            })
         writer = csv.DictWriter(buf, fieldnames=cols, lineterminator="\n")
         writer.writeheader()
         for row in righe_dati:
@@ -4184,13 +4248,92 @@ def esporta_bilancio(cfg, giorni, fmt):
         t("regista.report_md_value", _lang=lang, tok=b["token_elaborati_fuori_da_claude"], n=b["deleghe_ok_fuori_da_claude"]),
         t("regista.report_md_saved", _lang=lang, start=b["costo_avvio_considerato"], saved=b["stima_token_claude_risparmiati"]),
     ])
+    if cmp_data is not None:
+        na = t("estensioni.report_cmp_na", _lang=lang)
+        lines.extend(["", t("regista.report_md_cmp_title", _lang=lang), ""])
+        n_c = cmp_data["deleghe_confrontate"]
+        if n_c == 0:
+            lines.append(t("estensioni.report_cmp_empty", _lang=lang, days=b["giorni"]).strip())
+            excl = X._fmt_escluse(cmp_data.get("escluse"), lang=lang)
+            if excl:
+                lines.append(t("estensioni.report_cmp_excluded", _lang=lang, items=excl).strip())
+        else:
+            bf = cmp_data["baseline_forte_effettiva"]
+            if cmp_data.get("baseline_fallback"):
+                lines.append("- " + t("estensioni.report_cmp_fallback", _lang=lang, req=cmp_data["baseline_forte"], eff=bf).strip())
+            if cmp_data.get("bassa_significativita"):
+                lines.append("- " + t("estensioni.report_cmp_low_samples", _lang=lang, n=n_c, min=cmp_data["campioni_min"]).strip())
+            lines.extend([
+                "| %s | %s | %s | %s | %s |" % (
+                    t("estensioni.report_cmp_col_policy", _lang=lang),
+                    t("estensioni.report_cmp_col_cost", _lang=lang),
+                    t("estensioni.report_cmp_col_cost_base", _lang=lang),
+                    t("estensioni.report_cmp_col_savings", _lang=lang),
+                    t("estensioni.report_cmp_col_success", _lang=lang),
+                ),
+                "|---|---:|---:|---:|---:|",
+            ])
+            rg = cmp_data["righe"]
+            for chiave, lbl in (
+                ("economico", t("estensioni.report_cmp_row_econ", _lang=lang)),
+                ("router", t("estensioni.report_cmp_row_router", _lang=lang)),
+                ("forte", t("estensioni.report_cmp_row_strong", _lang=lang, arm=bf)),
+            ):
+                r = rg[chiave]
+                risp_s = ("%+.1f%%" % r["risparmio_vs_forte_pct"]) if r["risparmio_vs_forte_pct"] is not None else na
+                succ_s = ("%.1f%%" % (100.0 * r["successo"])) if r["successo"] is not None else na
+                lines.append("| %s | %.2f | %.2f | %s | %s |" % (
+                    lbl, r["costo_quota"], r["costo_quota_base"], risp_s, succ_s,
+                ))
+            lo, hi = cmp_data["apgr_fascia_costo"]
+            apgr_s = ("%.3f" % cmp_data["apgr_q"]) if cmp_data.get("apgr_q") is not None else na
+            lines.extend([
+                "",
+                "- " + t("estensioni.report_cmp_pgr", _lang=lang, pgr=X._fmt_pgr(cmp_data, lang=lang), lo=lo, hi=hi, apgr=apgr_s).strip(),
+            ])
+            curva = cmp_data.get("curva_apgr") or []
+            if curva:
+                lines.extend([
+                    "",
+                    t("regista.report_md_cmp_curve_title", _lang=lang),
+                    "",
+                    "| %s | %s | %s | %s |" % (
+                        t("estensioni.report_cmp_curve_col_tau", _lang=lang),
+                        t("estensioni.report_cmp_curve_col_c", _lang=lang),
+                        t("estensioni.report_cmp_curve_col_q", _lang=lang),
+                        t("estensioni.report_cmp_curve_col_pgr", _lang=lang),
+                    ),
+                    "|---:|---:|---:|---:|",
+                ])
+                for idx in X._APGR_INDICI_5:
+                    if idx < len(curva):
+                        pt = curva[idx]
+                        pgr_pt = ("%.3f" % pt["pgr"]) if pt["pgr"] is not None else na
+                        lines.append("| %.2f | %.1f%% | %.1f%% | %s |" % (
+                            pt["tau"], 100.0 * pt["costo_norm"], 100.0 * pt["q"], pgr_pt,
+                        ))
+            excl = X._fmt_escluse(cmp_data.get("escluse"), lang=lang)
+            if excl:
+                lines.append("")
+                lines.append("- " + t("estensioni.report_cmp_excluded", _lang=lang, items=excl).strip())
+            lines.append("- " + t(
+                "estensioni.report_cmp_transparency",
+                _lang=lang,
+                eval=cmp_data["deleghe_valutate"],
+                n=n_c,
+                obs_s=cmp_data["deleghe_osservate_su_forte"],
+                obs_e=cmp_data["deleghe_osservate_su_econ"],
+                ver=cmp_data["chiamate_verificatore_incluse"],
+            ).strip())
     return "\n".join(lines) + "\n"
 
 
 def cmd_bilancio_wrap(a):
     if getattr(a, "export", None):
         cfg = carica_config()
-        testo = esporta_bilancio(cfg, a.giorni, a.export)
+        confronta = False if getattr(a, "senza_confronto", False) else None
+        baseline = getattr(a, "baseline", None)
+        testo = esporta_bilancio(cfg, a.giorni, a.export, confronta=confronta, baseline=baseline)
         if getattr(a, "output", None):
             dest = espandi(a.output)
             scrivi_testo_atomico(dest, testo, mode=0o600)
@@ -4346,6 +4489,9 @@ def main(argv=None):
     bi.add_argument("--json", action="store_true")
     bi.add_argument("--export", choices=["csv", "md"], default=None, help=t("regista.help_export"))
     bi.add_argument("--output", "-o", dest="output", default=None, help=t("regista.help_export_out"))
+    bi.add_argument("--no-compare", "--senza-confronto", dest="senza_confronto", action="store_true",
+                    help=t("regista.help_no_compare"))
+    bi.add_argument("--baseline", dest="baseline", default=None, help=t("regista.help_baseline"))
     pi = sp.add_parser("plan", aliases=["piano"], help=t("regista.help_cmd_plan"))
     pi.add_argument("argomenti", nargs="*")
     co = sp.add_parser("check", aliases=["controlla"], help=t("regista.help_cmd_check"))

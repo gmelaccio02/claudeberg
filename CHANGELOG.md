@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Offline router evaluation in `regista report` (`bilancio`)**: compares observed quota cost (both effective $\lambda$ and `base_lambda`) and success rate of routed delegations against a configurable strong baseline (`misura.baseline_forte`, default `gemini-neon:high`, overridable with `--baseline`) and the cheapest eligible arm, reporting savings, PGR, a 10-point offline APGR-Q curve (`misura.apgr_fascia_costo`, default `[0.2, 0.8]`), exclusion counts, and a methodology transparency note across terminal, `--json`, `--export md`, and `--export csv` (disable with `--no-compare` / `--senza-confronto`).
 - **Direct `qwen-locale` logging**: direct prompt runs log an entry in `registro.jsonl` (`fornitore: "locale-qwen"`, `diretta: true`, `--categoria`/`--category` defaulting to `"diretta"`), excluded from P7/window-30 but included in `regista bilancio`.
 - **Exam category coherence guard**: tasks or `--input` filenames matching `instradamento.requisiti.pattern_esami` automatically override non-`esami` categories to `esami` (`ruolo="esame"`) with a warning and `categoria_dichiarata` recorded; `--categoria-fissa`/`--fixed-category` disables the override.
 - **`REGISTA_RISPOSTA` for `--verify` on text tasks**: text-macro tasks with `--input` and `--verify` (and no tool-requiring task pattern) no longer require tools (allowing `qwen-locale`), passing the response file path via `REGISTA_RISPOSTA`.

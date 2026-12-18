@@ -403,7 +403,15 @@
   "misura": {
     "costo_avvio_operaio_claude": 45000,
     "soglia_rifatti_percento": 30,
-    "nota": "Savings estimate: tokens processed by non-Claude workers plus avoided Claude worker startup overhead (~45K tokens)."
+    "confronto_attivo": true,
+    "baseline_forte": "gemini-neon:high",
+    "apgr_fascia_costo": [
+      0.2,
+      0.8
+    ],
+    "escludi_forzati": true,
+    "campioni_min_confronto": 10,
+    "nota": "Savings estimate: tokens processed by non-Claude workers plus avoided Claude worker startup overhead (~45K tokens). Router comparison evaluates observed quota cost and quality against the strong baseline and the cheapest eligible arm."
   },
   "registi": {
     "nota": "Director configuration per host platform. The orchestration method is the same everywhere (references/method.md).",
