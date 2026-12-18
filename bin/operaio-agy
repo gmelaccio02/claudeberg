@@ -2,6 +2,7 @@
 # Worker wrapper: selects the model+effort arm with minimum expected cost E[C]
 # and falls back on quota exhaustion, inactivity, or failed verification.
 # Usage: operaio-agy "task" --categoria C --rubrica A,D,R --cwd DIR [options]
+#        operaio-agy --batch FILE.jsonl --categoria serie --cwd DIR [options]
 #        worker "task" --category C --rubric A,D,R --cwd DIR [options]
 #        cat file | operaio-agy "instructions" - --category C --rubric A,D,R --cwd DIR
 # Preview choice without running: regista route --category C --rubric A,D,R
@@ -10,6 +11,8 @@ if [ "$#" -lt 1 ]; then
   echo "Uso / Usage: $(basename "$0") \"compito\" [-] --categoria/--category C --rubrica/--rubric A,D,R --cwd DIR [opzioni]" >&2
   echo "  --verifica/--verify CMD : passa il file risposta in REGISTA_RISPOSTA / passes response file in REGISTA_RISPOSTA" >&2
   echo "  --categoria-fissa       : disattiva correzione automatica categoria esami / disable exam category override" >&2
+  echo "  --no-cache              : salta la cache esatta / bypass exact response cache" >&2
+  echo "  --batch FILE.jsonl      : esegue un lotto JSONL ({id, compito, input?, out?}) / run a JSONL batch" >&2
   exit 2
 fi
 _resolve() {

@@ -3135,6 +3135,84 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "Minimum seconds between identical quota file writes (default: 60).",
         "it": "Secondi minimi tra scritture identiche del file quota (predefinito: 60).",
     },
+    # ---------------------------------------------------------------- cache & batch (Funzione 9)
+    "regista.help_no_cache": {
+        "en": "Bypass exact response cache (both read and write).",
+        "it": "Salta la cache esatta delle risposte (sia in lettura sia in scrittura).",
+    },
+    "regista.help_batch": {
+        "en": "Execute a JSONL batch file of independent tasks ({id, compito, input?, out?}).",
+        "it": "Esegue un file JSONL a lotti di compiti indipendenti ({id, compito, input?, out?}).",
+    },
+    "regista.help_cmd_cache": {
+        "en": "Inspect or clear the exact response cache (stats | clear).",
+        "it": "Mostra o svuota la cache esatta delle risposte (stats | clear).",
+    },
+    "regista.run_missing_task_or_batch": {
+        "en": "Provide a task prompt or --batch FILE.jsonl.",
+        "it": "Specifica un compito oppure --batch FILE.jsonl.",
+    },
+    "regista.run_batch_invalid_file": {
+        "en": "Cannot read batch file '{path}': {err}",
+        "it": "Impossibile leggere il file lotto '{path}': {err}",
+    },
+    "regista.run_batch_invalid_line": {
+        "en": "Invalid JSONL item at line {line} in '{path}': {err}",
+        "it": "Elemento JSONL non valido alla riga {line} in '{path}': {err}",
+    },
+    "regista.run_batch_empty": {
+        "en": "Batch file '{path}' contains no tasks.",
+        "it": "Il file lotto '{path}' non contiene compiti.",
+    },
+    "regista.run_batch_duplicate_id": {
+        "en": "Duplicate task id '{id}' in batch file '{path}'.",
+        "it": "ID compito duplicato '{id}' nel file lotto '{path}'.",
+    },
+    "regista.run_batch_fallback_single": {
+        "en": "Batch split incomplete ({n} missing/invalid); falling back to single execution.",
+        "it": "Separazione lotto incompleta ({n} mancanti/non validi); ricaduta su esecuzione singola.",
+    },
+    "regista.run_batch_summary": {
+        "en": "Batch completed: {ok}/{total} ok (cache={cache}, batched={batched}, single={single}, failed={failed}).",
+        "it": "Lotto completato: {ok}/{total} ok (cache={cache}, accorpati={batched}, singoli={single}, falliti={failed}).",
+    },
+    "regista.cache_hit_note": {
+        "en": "cache hit (0 quota)",
+        "it": "colpo di cache (0 quota)",
+    },
+    "regista.cache_stats": {
+        "en": "Cache ({path}): {entries} entries ({expired} expired), {size_kb:.1f} KB.",
+        "it": "Cache ({path}): {entries} voci ({expired} scadute), {size_kb:.1f} KB.",
+    },
+    "regista.cache_cleared": {
+        "en": "Cache cleared: {count} entries removed ({size_kb:.1f} KB freed).",
+        "it": "Cache svuotata: {count} voci rimosse ({size_kb:.1f} KB liberati).",
+    },
+    "worker.batch_prompt": {
+        "en": (
+            "You have {n} independent sub-tasks below. Execute EACH sub-task accurately.\n"
+            "Output ONLY one block per sub-task using these exact markers (no extra text outside blocks):\n"
+            "<<<RISPOSTA-{nonce}-ID>>>\n"
+            "<answer for ID>\n"
+            "<<<FINE-RISPOSTA-{nonce}-ID>>>\n\n"
+            "Expected IDs: {ids}\n\n"
+            "{items}"
+        ),
+        "it": (
+            "Hai {n} sotto-compiti indipendenti qui sotto. Esegui CIASCUNO con precisione.\n"
+            "Restituisci SOLO un blocco per ciascun sotto-compito usando esattamente questi marcatori "
+            "(nessun testo fuori dai blocchi):\n"
+            "<<<RISPOSTA-{nonce}-ID>>>\n"
+            "<risposta per ID>\n"
+            "<<<FINE-RISPOSTA-{nonce}-ID>>>\n\n"
+            "ID attesi: {ids}\n\n"
+            "{items}"
+        ),
+    },
+    "estensioni.report_cache_batch_line": {
+        "en": "Cache & batching: {hits} cache hit(s), {batch_saved} call(s) saved via batching.",
+        "it": "Cache e accorpamento: {hits} colpi di cache, {batch_saved} chiamate risparmiate con lotti.",
+    },
 }
 
 
