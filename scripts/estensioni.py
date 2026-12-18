@@ -213,7 +213,7 @@ def _integra_trapezi_fascia(punti, lo, hi):
             return pts[0][1]
         if x >= pts[-1][0]:
             return pts[-1][1]
-        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:], strict=False):
             if x0 <= x <= x1:
                 if x1 == x0:
                     return max(y0, y1)
@@ -226,7 +226,7 @@ def _integra_trapezi_fascia(punti, lo, hi):
             seg.append((x, y))
     seg.append((hi, interp(hi)))
     area = 0.0
-    for (x0, y0), (x1, y1) in zip(seg, seg[1:]):
+    for (x0, y0), (x1, y1) in zip(seg, seg[1:], strict=False):
         area += 0.5 * (y0 + y1) * (x1 - x0)
     return max(0.0, min(1.0, area / (hi - lo)))
 
@@ -447,7 +447,7 @@ def calcola_confronto_router(R, cfg, voci_finestra, tutte_voci=None, baseline=No
                 lam_per_forn[fn] = float(r["lambda"])
         c_obs_i = 0.0
         c_obs_base_i = 0.0
-        for r, arm_k in zip(operai_validi, arm_per_rec):
+        for r, arm_k in zip(operai_validi, arm_per_rec, strict=False):
             fn = r["fornitore"]
             teq = _teq_uso(r.get("uso"))
             bl = base_lam_di(fn)
@@ -498,7 +498,7 @@ def calcola_confronto_router(R, cfg, voci_finestra, tutte_voci=None, baseline=No
             b_obs_desc = {"chiave": arm_obs, "pid": p_o, "effort_nome": e_o, "fornitore": rep["fornitore"]}
         s_obs = _stima_tok_braccio(cfg, st, b_obs_desc, macro_i) if b_obs_desc else None
 
-        def stima_teq_per(b):
+        def stima_teq_per(b, arm_obs=arm_obs, teq_rep=teq_rep, s_obs=s_obs, macro_i=macro_i):
             if b["chiave"] == arm_obs and teq_rep > 0.0:
                 return teq_rep
             s_b = _stima_tok_braccio(cfg, st, b, macro_i)
@@ -506,7 +506,7 @@ def calcola_confronto_router(R, cfg, voci_finestra, tutte_voci=None, baseline=No
                 return teq_rep * (s_b / s_obs)
             return s_b if teq_rep > 0.0 else 0.0
 
-        def lam_per(b):
+        def lam_per(b, lam_per_forn=lam_per_forn):
             fn = b["fornitore"]
             if braccio_locale(cfg, fn):
                 return 0.0

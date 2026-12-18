@@ -1,7 +1,6 @@
 """Tests for B1 (direct qwen-locale logging), B2 (REGISTA_RISPOSTA / tools optional), B3 (exam category guard)."""
 import importlib
 import json
-import os
 import sys
 from pathlib import Path
 
