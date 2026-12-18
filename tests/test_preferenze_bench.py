@@ -1,4 +1,3 @@
-import copy
 import json
 import os
 import sys
@@ -11,9 +10,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-import bench
-import estensioni as X
-import regista as R
+import bench  # noqa: E402
+import estensioni as X  # noqa: E402
+import regista as R  # noqa: E402
 
 
 def _base_cfg(tmp_path: Path) -> dict:
@@ -110,7 +109,7 @@ def test_pairwise_uses_cross_family_judge_and_writes_preferenze(tmp_path, monkey
     assert rc == 0
     pref_path = Path(cfg["cartella_dati"]) / "preferenze.jsonl"
     assert pref_path.exists()
-    lines = [json.loads(l) for l in pref_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    lines = [json.loads(riga) for riga in pref_path.read_text(encoding="utf-8").splitlines() if riga.strip()]
     assert len(lines) == 1
     assert lines[0]["vincitore"] in ("a", "b", "pareggio")
     assert X.famiglia(cfg, lines[0]["giudice"].split(":")[0]) not in (
@@ -139,3 +138,10 @@ def test_stato_reminds_after_7_days_and_no_auto_calls(tmp_path, monkeypatch, cap
     assert rc == 0
     out = capsys.readouterr().out
     assert "bench --pairwise" in out
+
+
+def test_parse_pairwise_verdict_formats():
+    assert bench._parse_pairwise_verdict("PAREGGIO") == "pareggio"
+    assert bench._parse_pairwise_verdict("Risposta 2") == "2"
+    assert bench._parse_pairwise_verdict("Preferisco la risposta 1 perche' e' completa") == "1"
+    assert bench._parse_pairwise_verdict("nessuna preferenza chiara") is None

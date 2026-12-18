@@ -5,7 +5,6 @@ import re
 import subprocess
 import sys
 import types
-from pathlib import Path
 
 from conftest import FAKE_AGENT, REPO_ROOT, build_test_config, write_config
 
