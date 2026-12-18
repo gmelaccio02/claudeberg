@@ -112,11 +112,12 @@ For each surviving arm on `(categoria, macro, difficulty)`:
    | $m < -2.0$ (`p0_altrimenti`) | `0.15` |
 3. **Beta-Bernoulli posterior**:
    $$\alpha_0 = n_0 \cdot p_0, \qquad \beta_0 = n_0 \cdot (1 - p_0) \qquad (n_0 = 6)$$
-   When the **P7 learning gate** is active, historical quality outcomes for `(arm, macro, difficulty)` are accumulated from newest to oldest with geometric decay $\gamma = 0.98$ per event (`peso *= 0.98`):
-   $$\alpha = \alpha_0 + \sum_{i} w_i \cdot \mathbb{1}[y_i > 0] \cdot y_i, \qquad \beta = \beta_0 + \sum_{i} w_i \cdot \mathbb{1}[y_i < 0] \cdot |y_i|, \qquad q = \frac{\alpha}{\alpha + \beta}$$
-   - Outcome mapping: `ok` $\to +1.0$; `ko`, `rifatto`, `scartato` $\to -1.0$. Outcomes `controllo-rotto` and `controllo-sospetto` (and earlier `ko` attempts of the same suspect delegation) are excluded from $\alpha$/$\beta$, implicit acceptance, and the P7 gate window unless overridden by an explicit director outcome (`regista outcome ID ...`). An explicit director outcome overrides any automatic check on the last `ok` attempt of that delegation.
+   When the **P7 learning gate** is active, historical quality outcomes for `(arm, macro, difficulty)` are accumulated from newest to oldest with geometric decay $\gamma = 0.98$ per event (`peso *= 0.98`) in fractional Beta-Bernoulli form using continuous score $v_i \in [0, 1]$ and information weight $u_i \in (0, 1]$:
+   $$\alpha = \alpha_0 + \sum_{i} w_i \cdot u_i \cdot v_i, \qquad \beta = \beta_0 + \sum_{i} w_i \cdot u_i \cdot (1 - v_i), \qquad q = \frac{\alpha}{\alpha + \beta}$$
+   - Outcome mapping: rich `--verify` pass $\to v_i=1, u_i=1$; trivial `--verify` pass (existence/syntax pattern or minimal output $\le 16$ chars without test-runner indicators) $\to v_i=1, u_i=0.35$ (`peso_controllo_banale`); `ko`/`rifatto`/`scartato` $\to v_i=0, u_i=1$. Outcomes `controllo-rotto` and `controllo-sospetto` (and earlier `ko` attempts of the same suspect delegation) are excluded from $\alpha$/$\beta$, implicit acceptance, and the P7 gate window unless overridden by an explicit director outcome (`regista outcome ID ...`). An explicit director outcome overrides any automatic check on the last `ok` attempt of that delegation.
+   - **Sampled cross-family judge (FrugalGPT-style scorer)**: on a deterministic fraction (`campione_probabilita`, default `0.2`, subject to `budget_campione_giorno` = `10` and `verificatore.categorie`) of passing `--verify` delegations, a different-family verifier scores the response and modified files on `[0.0, 1.0]` (`voto_continuo: true`, `peso_giudice: 0.8`) before `registra()` writes the record and returns exit code `0`. By default (`cascata_su_campione: false`), this judge is purely observational: it updates the fractional Beta posterior and prints a warning if $v < 0.5$, without triggering cascades or altering the exit code (if the judge does not respond, `giudizio_campione: "non giudicato"` is recorded). When both a rich `--verify` and a sampled judge score exist, they are blended with weights `1.0` and `peso_giudice`.
    - **Implicit acceptance**: if a delegation's last `ok` attempt has no explicit quality outcome after `accettazione_implicita_ore` (`24` h), it contributes $+0.5$ (`accettazione_implicita_peso`) to $\alpha$ when P7 is active, but does **not** count toward the P7 gate's explicit-outcome coverage.
-4. **P7/P8 learning gate** (`instradamento.apprendimento`): inspects the last `finestra_deleghe` (`30`) completed delegations with technical outcome `ok` (excluding `ruolo == "verificatore"` and `prova: true`). Learning and exploration activate only when at least `30` completed delegations exist **and** at least `soglia_esiti_percento` (`80%`) have an explicit quality outcome. Otherwise $q = p_0$ and exploration is disabled.
+4. **P7/P8 learning gate** (`instradamento.apprendimento`): inspects the last `finestra_deleghe` (`30`) completed delegations with technical outcome `ok` (excluding `ruolo == "verificatore"` and `prova: true`). Trivial `--verify` passes without a judge score or director outcome count as `peso_controllo_banale` (`0.35`) rather than `1.0` toward coverage. Learning and exploration activate only when at least `30` completed delegations exist **and** at least `soglia_esiti_percento` (`80%`) weighted coverage has an explicit quality outcome. Otherwise $q = p_0$ and exploration is disabled.
 5. **Minimum quality threshold $q_{\min}$**:
    `facile = 0.70`, `media = 0.80`, `difficile = 0.88`, `esame = 0.92`, `finale = 0.92`.
 6. **Base-effort cap (P10)** (`instradamento.qualita.effort_base`): for `media`, the base effort is `medium`. If a profile's `medium` arm is already eligible ($q \ge q_{\min}$), higher-multiplier efforts of the same profile (e.g., `high`) are marked ineligible (`"sopra l'effort di base"`) and demoted to reserve so medium tasks do not over-spend on reasoning effort.
@@ -240,6 +241,10 @@ All defaults below come from `config.example.json` (code fallbacks noted in pare
 | `instradamento.qualita.decadimento` | `0.98` | Per-event geometric decay factor $\gamma$ |
 | `instradamento.qualita.accettazione_implicita_ore` | `24` | Hours before an unrated `ok` run gets implicit credit |
 | `instradamento.qualita.accettazione_implicita_peso` | `0.5` | Positive weight of implicit acceptance |
+| `instradamento.qualita.peso_controllo_banale` | `0.35` | Information weight $u_{\text{banale}}$ for trivial `exit 0` checks |
+| `instradamento.qualita.peso_giudice` | `0.8` | Information weight $u_{\text{giudice}}$ for continuous judge scores |
+| `instradamento.qualita.pattern_controllo_banale` | `^\s*(test\s+-[efds]\|ls\b\|true\b\|...)` | Regex matching existence/syntax-only verify commands |
+| `instradamento.qualita.output_banale_max_caratteri` | `16` | Max output length for an `exit 0` check to be classified trivial |
 | `instradamento.qualita.q_min` | `facile:0.7, media:0.8, difficile:0.88, esame:0.92, finale:0.92` | Minimum eligible quality probability |
 | `instradamento.qualita.effort_base` | `{"media": "medium"}` | P10 base-effort cap per difficulty |
 | `instradamento.costo.w_t_per_minuto` | `2` | Time cost weight $w_t$ per minute |
@@ -265,6 +270,11 @@ All defaults below come from `config.example.json` (code fallbacks noted in pare
 | `instradamento.rete_giu` | `esiti:3, minuti:10, fornitori_min:2` | Global network outage stop condition |
 | `instradamento.inventario.giorni_validita` | `7` | Days a `KO` ping excludes an arm (`paralleli_ping: 4`) |
 | `instradamento.verificatore` | `10 text/code categories, max_caratteri:40000` | Cross-family verifier allowlist and prompt cap (P11) |
+| `instradamento.verificatore.campione_probabilita` | `0.2` | Deterministic 1-in-N sampling probability on passing `--verify` runs |
+| `instradamento.verificatore.voto_continuo` | `true` | Request continuous `0.0–1.0` judge score instead of binary `OK`/`KO` |
+| `instradamento.verificatore.soglia_voto_ok` | `0.6` | Score threshold for explicit `--criteria` `ok` vs `ko` |
+| `instradamento.verificatore.cascata_su_campione` | `false` | If `false`, sampled judge is observational only (no cascade) |
+| `instradamento.verificatore.budget_campione_giorno` | `10` | Daily cap on sampled judge calls |
 | `esecuzione.inattivita_minuti` | `5` (`remotion:20, 3d:20`) | Idle timeout before CPU check and termination |
 | `esecuzione.cache_quote_secondi` | `120` | Quota cache TTL in seconds |
 | `esecuzione.riprova_quota_senza_orario_minuti` | `60` | Base backoff (minutes) when reset timestamp is missing |

@@ -2585,13 +2585,46 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             if esito == "ok" and testo.lstrip().upper().startswith("NON_POSSO"):
                 esito, dett = "errore", t("regista.run_no_tools", text=testo.strip()[:150])
             qual, fonte_q, motivo_q = None, None, ""
+            voto_qual, peso_qual, ctrl_banale, giudizio_camp = None, None, None, None
             if esito == "ok":
+                Q = I.get("qualita") or {}
+                V = I.get("verificatore") or {}
                 if a.verifica:
                     out_risp = scrivi_risultato(testo)
                     okv, motivo_q = X.esegui_verifica(a.verifica, cwd, timeout_ver, risposta_path=out_risp)
                     fonte_q = "verifica"
                     if okv:
                         qual = "ok"
+                        ctrl_banale = X.controllo_e_banale(a.verifica, motivo_q, cfg)
+                        peso_qual = Q.get("peso_controllo_banale", 0.35) if ctrl_banale else 1.0
+                        prob_camp = V.get("campione_probabilita", 0.2)
+                        budget_camp = V.get("budget_campione_giorno", 10)
+                        seme_camp = V.get("campione_seme")
+                        if (a.categoria in (V.get("categorie") or []) and prob_camp > 0 and budget_camp > 0
+                                and X.campiona_giudice(ident, prob_camp, seme=seme_camp)
+                                and X.giudizi_campione_oggi(R, cfg) < budget_camp):
+                            try:
+                                _q_c, _m_c, _kv_c, _v_c = X.verifica_criteri(
+                                    R, cfg, None, testo, _file_modificati(cwd, inizio_delega), cwd,
+                                    c["famiglia"], stato, log_path, a.categoria,
+                                    compito=compito, difficolta=piano["difficolta"], voto_continuo=True,
+                                )
+                            except Exception as _ex:
+                                _q_c, _m_c, _kv_c, _v_c = None, str(_ex), None, None
+                            if _v_c is not None:
+                                voto_qual = _v_c
+                                giudizio_camp = "giudicato"
+                                peso_qual = Q.get("peso_giudice", 0.8) if ctrl_banale else 1.0
+                                if _kv_c:
+                                    fonte_q = "verifica+" + _kv_c
+                                if _v_c < 0.5:
+                                    print(t("regista.run_sample_judge_warn", score=_v_c, arm=_kv_c or "?",
+                                            reason=(_m_c or "")[:160]), file=sys.stderr, flush=True)
+                                    if V.get("cascata_su_campione", False):
+                                        qual = "ko"
+                                        motivo_q = _m_c or motivo_q
+                            else:
+                                giudizio_camp = "non giudicato"
                     else:
                         norm_q = X.normalizza_output_verifica(motivo_q)
                         if (norm_q and norm_pre and norm_q == norm_pre
@@ -2599,13 +2632,18 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                             qual = "controllo-sospetto"
                         else:
                             qual = "ko"
+                            peso_qual = 1.0
+                            ctrl_banale = False
                             if norm_q:
                                 ko_verifica_precedenti.setdefault(norm_q, c["chiave"])
                 elif criteri is not None:
-                    qual, motivo_q, chiave_v = X.verifica_criteri(
+                    voto_cont = bool(V.get("voto_continuo", True))
+                    qual, motivo_q, chiave_v, voto_qual = X.verifica_criteri(
                         R, cfg, criteri, testo, _file_modificati(cwd, inizio_delega), cwd, c["famiglia"], stato,
-                        log_path, a.categoria)
+                        log_path, a.categoria, compito=compito, difficolta=piano["difficolta"], voto_continuo=voto_cont)
                     fonte_q = "criteri" + ((" " + chiave_v) if chiave_v else "")
+                    if voto_qual is not None:
+                        peso_qual = Q.get("peso_giudice", 0.8)
                     if qual is None:
                         print(t("regista.run_verifier_unavail", reason=motivo_q), file=sys.stderr)
                 stato = aggiorna_quote(cfg, soli=[nome])
@@ -2641,7 +2679,9 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                            "rubrica": rub, "ruolo": piano["ruolo"], "braccio": c["chiave"], "modello": c["modello"],
                            "effort": c["effort_nome"], "durata_s": durata, "dettaglio": dett[:200],
                            "compito": compito[:140], "uso": uso, "esito_qualita": qual, "qualita_fonte": fonte_q,
-                           "motivo_qualita": (motivo_q or "")[:200], "controllo": piano["controllo"],
+                           "motivo_qualita": (motivo_q or "")[:200], "voto_qualita": voto_qual,
+                           "peso_qualita": peso_qual, "controllo_banale": ctrl_banale,
+                           "giudizio_campione": giudizio_camp, "controllo": piano["controllo"],
                            "quota_prima": quota_prima,
                            "quota_dopo": _quota_istantanea(stato, nome) if esito == "ok" else None,
                            "esplorazione": bool(c.get("_esplorazione")), "cascata": salti, "tentativo": tentativo,
@@ -3412,6 +3452,14 @@ def _valida_instradamento(cfg, errori, demo=False):
     num("qualita", "decadimento", ql.get("decadimento"), 0.01, 1)
     num("qualita", "accettazione_implicita_ore", ql.get("accettazione_implicita_ore"), 0)
     num("qualita", "accettazione_implicita_peso", ql.get("accettazione_implicita_peso"), 0, 1)
+    if "peso_controllo_banale" in ql:
+        num("qualita", "peso_controllo_banale", ql["peso_controllo_banale"], 0, 1)
+    if "peso_giudice" in ql:
+        num("qualita", "peso_giudice", ql["peso_giudice"], 0, 1)
+    if "pattern_controllo_banale" in ql and ql["pattern_controllo_banale"]:
+        _controlla_regex(ql["pattern_controllo_banale"], "%s.qualita.pattern_controllo_banale" % P, errori)
+    if "output_banale_max_caratteri" in ql:
+        num("qualita", "output_banale_max_caratteri", ql["output_banale_max_caratteri"], 0, intero=True)
     qm = ql.get("q_min")
     if not isinstance(qm, dict) or not all(_e_num(qm.get(k)) and 0 <= qm[k] <= 1
                                            for k in ("facile", "media", "difficile", "esame", "finale")):
@@ -3506,6 +3554,15 @@ def _valida_instradamento(cfg, errori, demo=False):
                                          for x in od)):
         errori.append(t("valida.verificatore_ordine", path="%s.verificatore.ordine" % P))
     num("verificatore", "max_caratteri", ve.get("max_caratteri"), 1000)
+    if "campione_probabilita" in ve:
+        num("verificatore", "campione_probabilita", ve["campione_probabilita"], 0, 1)
+    if "soglia_voto_ok" in ve:
+        num("verificatore", "soglia_voto_ok", ve["soglia_voto_ok"], 0, 1)
+    if "budget_campione_giorno" in ve:
+        num("verificatore", "budget_campione_giorno", ve["budget_campione_giorno"], 0, intero=True)
+    for k in ("voto_continuo", "cascata_su_campione"):
+        if k in ve and not isinstance(ve[k], bool):
+            errori.append(t("valida.must_be_bool", path="%s.verificatore.%s" % (P, k)))
     if "righe_instrada" in I:
         num("", "righe_instrada", I["righe_instrada"], 1, intero=True)
     fr = sez("formato_risposta")
