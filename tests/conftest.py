@@ -76,6 +76,14 @@ def write_config(path, cfg):
     return path
 
 
+@pytest.fixture(autouse=True)
+def _clean_regista_env(monkeypatch):
+    """Isolate tests from ambient REGISTA_* environment variables."""
+    for key in list(os.environ):
+        if key.startswith("REGISTA_"):
+            monkeypatch.delenv(key, raising=False)
+
+
 @pytest.fixture
 def isolated_env(tmp_path, monkeypatch):
     """Set isolated HOME and REGISTA_CONFIG before importing scripts/regista.py."""

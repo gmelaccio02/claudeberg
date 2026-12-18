@@ -1820,7 +1820,8 @@ def _opzioni_instradamento(a, cfg, compito="", inputs=()):
     ctx = X.stima_contesto(sys.modules[__name__], compito, inputs)
     return {"difficolta": getattr(a, "difficolta", None), "rubrica": rub, "ruolo": getattr(a, "ruolo", None) or "normale",
             "controllo": controllo, "fornitore": getattr(a, "fornitore", None), "modello": getattr(a, "modello", None),
-            "effort": getattr(a, "effort", None), "n_file": ctx["n_file"], "ctx_tok": ctx["token"], "compito": compito}
+            "effort": getattr(a, "effort", None), "n_file": ctx["n_file"], "ctx_tok": ctx["token"], "compito": compito,
+            "con_input": bool(inputs)}
 
 
 def _lbl_val(kind, val, lang=None):
@@ -2416,6 +2417,12 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             return 2
     stato = aggiorna_quote(cfg)
     _avvisa_quota_claude(cfg, stato)
+    cat_dichiarata = a.categoria
+    cat_usata, avv_cat = X.controlla_coerenza_categoria(
+        cfg, a.categoria, compito, a.input or [], fissa=getattr(a, "categoria_fissa", False))
+    if avv_cat:
+        print(avv_cat, file=sys.stderr, flush=True)
+        a.categoria = cat_usata
     try:
         piano = X.pianifica(R, cfg, stato, a.categoria, escludi=escludi, **op)
     except ValueError as e:
@@ -2474,13 +2481,16 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
     salti_max = CA.get("salti_max", 2)
     timeout_ver = CA.get("timeout_verifica_secondi", 300)
     # A1: pre-controllo --verifica prima di lanciare qualsiasi operaio
+    norm_pre = ""
     if a.verifica:
         t0_pre = time.time()
         stato_pre, dett_pre = X.precontrollo_verifica(a.verifica, cwd, timeout_ver)
+        norm_pre = X.normalizza_output_verifica(dett_pre) if stato_pre == "ko" else ""
         durata_pre = round(time.time() - t0_pre, 1)
         if stato_pre == "rotto":
             registra(cfg, {"id": ident, "fornitore": None, "livello": None, "esito": "controllo-rotto",
-                           "tipo": a.categoria or "predefinita", "categoria": a.categoria, "macro": piano["macro"],
+                           "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                           "categoria_dichiarata": cat_dichiarata, "macro": piano["macro"],
                            "difficolta": piano["difficolta"], "fonte_difficolta": piano["fonte_difficolta"],
                            "rubrica": rub, "ruolo": piano["ruolo"], "braccio": None, "modello": None,
                            "effort": None, "durata_s": durata_pre, "dettaglio": dett_pre[:200],
@@ -2576,13 +2586,15 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             qual, fonte_q, motivo_q = None, None, ""
             if esito == "ok":
                 if a.verifica:
-                    okv, motivo_q = X.esegui_verifica(a.verifica, cwd, timeout_ver)
+                    out_risp = scrivi_risultato(testo)
+                    okv, motivo_q = X.esegui_verifica(a.verifica, cwd, timeout_ver, risposta_path=out_risp)
                     fonte_q = "verifica"
                     if okv:
                         qual = "ok"
                     else:
                         norm_q = X.normalizza_output_verifica(motivo_q)
-                        if norm_q and norm_q in ko_verifica_precedenti and ko_verifica_precedenti[norm_q] != c["chiave"]:
+                        if (norm_q and norm_pre and norm_q == norm_pre
+                                and norm_q in ko_verifica_precedenti and ko_verifica_precedenti[norm_q] != c["chiave"]):
                             qual = "controllo-sospetto"
                         else:
                             qual = "ko"
@@ -2622,7 +2634,8 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                 "esclusi": _riassumi_esclusi(piano["esclusi"]),
             }
             registra(cfg, {"id": ident, "fornitore": nome, "livello": etichetta, "esito": esito,
-                           "tipo": a.categoria or "predefinita", "categoria": a.categoria, "macro": piano["macro"],
+                           "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                           "categoria_dichiarata": cat_dichiarata, "macro": piano["macro"],
                            "difficolta": piano["difficolta"], "fonte_difficolta": piano["fonte_difficolta"],
                            "rubrica": rub, "ruolo": piano["ruolo"], "braccio": c["chiave"], "modello": c["modello"],
                            "effort": c["effort_nome"], "durata_s": durata, "dettaglio": dett[:200],
@@ -4278,6 +4291,7 @@ def main(argv=None):
     e.add_argument("--da", help=t("regista.help_da"))
     e.add_argument("--tipo", help=t("regista.help_tipo"))
     e.add_argument("--category", "--categoria", dest="categoria", help=t("regista.help_category"))
+    e.add_argument("--fixed-category", "--categoria-fissa", dest="categoria_fissa", action="store_true")
     e.add_argument("--difficulty", "--difficolta", dest="difficolta",
                    choices=["facile", "media", "difficile", "easy", "medium", "hard"])
     e.add_argument("--exclude", "--escludi", dest="escludi", help=t("regista.help_exclude"))
@@ -4291,6 +4305,7 @@ def main(argv=None):
     e.add_argument("--dry-run", "--secco", dest="secco", action="store_true", help=t("regista.help_dry_run"))
     ins = sp.add_parser("route", aliases=["instrada"], help=t("regista.help_cmd_route"))
     ins.add_argument("--category", "--categoria", dest="categoria", required=True)
+    ins.add_argument("--fixed-category", "--categoria-fissa", dest="categoria_fissa", action="store_true")
     ins.add_argument("--difficulty", "--difficolta", dest="difficolta",
                      choices=["facile", "media", "difficile", "easy", "medium", "hard"])
     ins.add_argument("--exclude", "--escludi", dest="escludi")
