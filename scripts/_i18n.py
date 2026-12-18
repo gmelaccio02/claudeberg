@@ -1048,6 +1048,14 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "Model inventory: updated {updated}, {entries} entries, {ko} KO (regista inventory [--ping])",
         "it": "Inventario modelli: aggiornato {updated}, {entries} voci, {ko} KO (regista inventario [--ping])",
     },
+    "regista.status_pairwise_never": {
+        "en": "Pairwise preferences: none yet (run `regista bench --pairwise` when ready)",
+        "it": "Preferenze a coppie: nessuna ancora (lancia `regista bench --pairwise` quando vuoi)",
+    },
+    "regista.status_pairwise_reminder": {
+        "en": "Pairwise preferences: last updated {days} days ago (run `regista bench --pairwise` to refresh)",
+        "it": "Preferenze a coppie: ultimo aggiornamento {days} giorni fa (lancia `regista bench --pairwise` per aggiornare)",
+    },
     "regista.status_routing_classic": {
         "en": "Score-based routing (instradamento.attivo = false)",
         "it": "Instradamento a punteggi (instradamento.attivo = false)",
@@ -2861,6 +2869,30 @@ MESSAGGI: dict[str, dict[str, str]] = {
     "bench.help_config": {
         "en": "Explicit config.json path (overrides REGISTA_CONFIG)",
         "it": "Percorso esplicito di config.json (sovrascrive REGISTA_CONFIG)",
+    },
+    "bench.help_pairwise": {
+        "en": "Run blind pairwise comparisons against reference arm and append to preferenze.jsonl",
+        "it": "Esegue confronti a coppie ciechi rispetto al braccio di riferimento e salva in preferenze.jsonl",
+    },
+    "bench.help_samples": {
+        "en": "Number of sample tasks for --pairwise (default from config)",
+        "it": "Numero di compiti campione per --pairwise (predefinito da config)",
+    },
+    "bench.help_judge": {
+        "en": "Override judge arm (pid:effort) for --pairwise",
+        "it": "Forza il braccio giudice (pid:effort) per --pairwise",
+    },
+    "bench.pairwise_no_ref": {
+        "en": "Reference arm not found or unavailable: {ref}",
+        "it": "Braccio di riferimento non trovato o non disponibile: {ref}",
+    },
+    "bench.pairwise_dry_hdr": {
+        "en": "Pairwise dry-run ({n} tasks, reference={ref}):",
+        "it": "Anteprima confronti a coppie ({n} compiti, riferimento={ref}):",
+    },
+    "bench.pairwise_judge_prompt": {
+        "en": "Compare the two anonymous answers to the task below. Reply with ONLY one line: 1, 2, or PAREGGIO.\n\nTask:\n{task}\n\nAnswer 1:\n{r1}\n\nAnswer 2:\n{r2}",
+        "it": "Confronta le due risposte anonime al compito qui sotto. Rispondi SOLO con una riga: 1, 2 oppure PAREGGIO.\n\nCompito:\n{task}\n\nRisposta 1:\n{r1}\n\nRisposta 2:\n{r2}",
     },
     "bench.tasks_dir_missing": {
         "en": "Tasks directory not found: {path}",

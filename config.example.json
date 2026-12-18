@@ -1273,10 +1273,24 @@
     },
     "esplorazione": {
       "probabilita": 0.1,
+      "probabilita_per_difficolta": {
+        "facile": 0.30,
+        "media": 0.10
+      },
       "lambda_max": 2,
       "n_max": 10,
+      "n_max_facile": 15,
       "p0_min": 0.6,
+      "p0_min_facile": 0.50,
       "tolleranza_q": 0.1
+    },
+    "preferenze": {
+      "attivo": true,
+      "file": "preferenze.jsonl",
+      "peso": 0.75,
+      "braccio_riferimento": "gemini-neon:high",
+      "compiti_settimanali": 6,
+      "giudice": "gemini-hydrogen:low"
     },
     "cascata": {
       "salti_max": 2,

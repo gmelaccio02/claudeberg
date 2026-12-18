@@ -17,6 +17,7 @@ Comandi (via `regista`, alias inglesi tra parentesi):
 """
 import datetime as dt
 import json
+import math
 import os
 import re
 import stat
@@ -119,7 +120,9 @@ def _carica_preferenze(R, cfg, baseline_chiave):
                 else:
                     continue
                 for pk in ((arm, macro, diff), (arm, macro), (arm, None)):
-                    if pk[1] is None and pk[2] is not None:
+                    if len(pk) == 3 and (pk[1] is None or pk[2] is None):
+                        continue
+                    if len(pk) == 2 and pk[1] is None:
                         continue
                     g = stats.setdefault(pk, {"pos": 0.0, "neg": 0.0, "n": 0})
                     if ok_rel:
@@ -1739,6 +1742,13 @@ def statistiche(R, cfg, voci=None):
             g["neg"] += -val * g["peso"]
         g["n"] += 1
         g["peso"] *= dec
+    if pref_stats := _carica_preferenze(R, cfg, (I.get("preferenze") or {}).get("braccio_riferimento") or "gemini-neon:high"):
+        for pk, ps in pref_stats.items():
+            if len(pk) == 3 and pk[1] is not None and pk[2] is not None and ps.get("n", 0) > 0:
+                g = qual.setdefault(pk, {"pos": 0.0, "neg": 0.0, "n": 0, "peso": 1.0})
+                g["pos"] += ps["pos"]
+                g["neg"] += ps["neg"]
+                g["n"] += ps["n"]
     # soglia P7/P8: ultime N deleghe concluse con esito tecnico ok (esclusi controlli rotti/sospetti senza esito umano)
     A = I.get("apprendimento") or {}
     n_fin = A.get("finestra_deleghe", 30)
@@ -2157,10 +2167,22 @@ def pianifica(R, cfg, stato, categoria=None, difficolta=None, rubrica=None, ruol
         if motivo:
             esclusi.append(dict(b, motivo=motivo))
             continue
+        cap = capacita(cfg, b["pid"])
         punt = b["punteggi"].get(categoria) if categoria else None
         delta = (Q.get("delta_effort") or {}).get(b["effort_nome"], 0)
         soglia = (Q.get("soglie") or {}).get(d, 4)
-        if punt is not None:
+        q_br = (cap.get("q_braccio") or {}).get(b["effort_nome"], {}).get(categoria) if categoria else None
+        q_cat = (cap.get("q") or {}).get(categoria) if categoria else None
+        if _num(q_br) and 0.0 <= float(q_br) <= 1.0:
+            s = (punt + delta) if punt is not None else None
+            p0 = max(1e-4, min(1.0 - 1e-4, float(q_br)))
+        elif _num(q_cat) and 0.0 <= float(q_cat) <= 1.0:
+            s = (punt + delta) if punt is not None else None
+            delta_med = (Q.get("delta_effort") or {}).get("medium", 0)
+            qb = max(1e-4, min(1.0 - 1e-4, float(q_cat)))
+            d_eff = float(delta) - float(delta_med)
+            p0 = qb if abs(d_eff) < 1e-9 else 1.0 / (1.0 + math.exp(-(math.log(qb / (1.0 - qb)) + d_eff * 0.5)))
+        elif punt is not None:
             s = punt + delta
             p0 = p0_da_margine(cfg, s, soglia)
         else:
@@ -2175,7 +2197,6 @@ def pianifica(R, cfg, stato, categoria=None, difficolta=None, rubrica=None, ruol
         else:
             al = be = None
             q = None
-        cap = capacita(cfg, b["pid"])
         T, fonte_T = _stima(cfg, st["tok"], b["chiave"], macro, b["pid"], b["effort_nome"], K.get("token_iniziali_k"),
                             priore=(float(K.get("token_predefiniti_k", 30)) * _ordine_effort(cfg).get(b["effort_nome"], 1.0),
                                     t("estensioni.est_default")))
@@ -2232,11 +2253,15 @@ def pianifica(R, cfg, stato, categoria=None, difficolta=None, rubrica=None, ruol
     esplorazione = False
     controllo_ok = controllo in ("script", "criteri")
     EX = I.get("esplorazione") or {}
+    prob_diff = EX.get("probabilita_per_difficolta") if isinstance(EX.get("probabilita_per_difficolta"), dict) else {}
+    prob_espl = prob_diff.get(d, EX.get("probabilita", 0.1))
+    n_max_eff = EX.get("n_max_facile", 15) if d == "facile" else EX.get("n_max", 10)
+    p0_min_eff = EX.get("p0_min_facile", 0.50) if d == "facile" else EX.get("p0_min", 0.6)
     if (sicuro and not forzato and p7 and d in ("facile", "media") and ruolo_eff == "normale" and controllo_ok
-            and rng.random() < EX.get("probabilita", 0.1)):
+            and rng.random() < prob_espl):
         pool = []
         for c in candidati:
-            if (c["q"] is not None and c["n_gruppo"] < EX.get("n_max", 10) and (c["p0"] or 0) >= EX.get("p0_min", 0.6)
+            if (c["q"] is not None and c["n_gruppo"] < n_max_eff and (c["p0"] or 0) >= p0_min_eff
                     and c["lam"] <= EX.get("lambda_max", 2)):
                 qt = rng.betavariate(max(c["alfa"], 1e-3), max(c["beta"], 1e-3))
                 if qt >= q_min - EX.get("tolleranza_q", 0.1):
