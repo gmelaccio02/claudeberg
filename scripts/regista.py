@@ -73,15 +73,22 @@ _RE_NOME_SICURO = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _RE_ISO_SHIFT = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\b")
 _RE_ENV_VAR = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _PATTERN_QUOTA_PREDEFINITO = (
-    r"RESOURCE_EXHAUSTED|quota[ _-]?(exceeded|exhausted)|rate[ _.-]?limit"
-    r"|limit (reached|exceeded)|usage limit|hit your limit|insufficient_quota"
-    r"|insufficient[ _-]?credits|too many requests|\b429\b"
+    r"RESOURCE_EXHAUSTED|quota[ _-]?(exceeded|exhausted|reached)|rate[ _.-]?limit"
+    r"|limit (reached|exceeded)|usage limit|third-party usage limit|individual quota"
+    r"|hit your limit|insufficient_quota|insufficient[ _-]?credits|too many requests|\b429\b"
 )
 _PATTERN_LOGIN_PREDEFINITO = (
     r"unauthenticated|unauthorized|not logged in|please (log|sign) in"
     r"|OAuth.*(expired|invalid|failed|error|required)|failed to authenticate"
     r"|invalid[ _-]?api[ _-]?key|please run /login|\b401\b"
 )
+_PATTERN_CONFIG_PREDEFINITO = (
+    r"invalid model selection|not recognized as a known model"
+    r"|unknown model|unsupported model|invalid[ _-]?model\b"
+    r"|model\s+['\"`]?[\w.:/-]+['\"`]?\s+(?:not found|does not exist|is not available|is not supported)"
+)
+_RE_DETTAGLIO_CAUSA = re.compile(r"error|usage limit|turn\.failed", re.I)
+_RE_DETTAGLIO_RESET = re.compile(r"resets?\s+(?:in|at|\d)|try again in|retry in|\|\d{10}\b", re.I)
 _PREZZO_PRUDENTE_MTOK = {"input": 3.0, "output": 15.0}
 _EFFORT_SUFFISSI = ("/low", "/medium", "/high", "/xhigh", "/basso", "/medio", "/alto", "/massimo")
 _PARSER_CLI_VALIDI = ("testo", "agy-stream", "claude-stream", "codex-json", "jsonl")
@@ -307,6 +314,30 @@ def _salva_stato_quote(cfg, stato):
     scrivi_json(os.path.join(cartella_dati(cfg), "quote.json"), stato)
 
 
+def _aggiorna_stato_da_disco(cfg, stato, nome=None):
+    """Rilegge quote.json da disco sotto lock (senza rete) e fonde esaurimenti/login scritti da processi paralleli."""
+    with _quote_lock(cfg):
+        disco = _stato_quote(cfg)
+    if not isinstance(disco, dict) or not disco:
+        return stato
+    nuovo = dict(stato or {})
+    chiavi = [nome] if nome else list(disco.keys())
+    for k in chiavi:
+        vd = disco.get(k)
+        if not isinstance(vd, dict):
+            continue
+        vc = dict(nuovo.get(k) or {})
+        for campo in ("esaurito_fino", "esaurito_il", "motivo", "login_scaduto", "esauriti_consecutivi"):
+            if campo in vd:
+                vc[campo] = vd[campo]
+        if vd.get("rimanente") is not None and vd["rimanente"] <= 0:
+            vc["rimanente"] = vd["rimanente"]
+            if vd.get("ripristino") is not None:
+                vc["ripristino"] = vd["ripristino"]
+        nuovo[k] = vc
+    return nuovo
+
+
 def _leggi_agy_usage():
     try:
         out = subprocess.run(PLAT.prepara_comando(["agy", "usage", "--json"])[0], capture_output=True, text=True,
@@ -500,10 +531,10 @@ def ping_quote_claude(cfg, max_eta_secondi=1800, forza=False):
 
     th = [_th.Thread(target=uno, args=(n,)) for n in _fornitori_claude(cfg)
           if cfg["fornitori"][n].get("attivo", True)]
-    for t in th:
-        t.start()
-    for t in th:
-        t.join(150)
+    for thread in th:
+        thread.start()
+    for thread in th:
+        thread.join(150)
     return esiti
 
 
@@ -1451,10 +1482,41 @@ def _esegui_openai(cfg, nome, livello, prompt, log_path, categoria=None):
         return "occupato", "", str(e), None
 
 
+def _seleziona_dettaglio(testo, limite=400, extra_pat=None, preserva_reset=False):
+    """Seleziona preferibilmente le righe con causa reale (error/ERROR/usage limit/turn.failed),
+    evitando che warning iniziali (es. WARN codex_mcp_startup) occupino dett[:200]."""
+    righe = [r.strip() for r in (testo or "").splitlines() if r.strip()]
+    if not righe:
+        return ""
+    rilevanti = [r for r in righe if _RE_DETTAGLIO_CAUSA.search(r)]
+    if extra_pat:
+        for r in righe:
+            if r not in rilevanti and re.search(extra_pat, r, re.I):
+                rilevanti.append(r)
+    if preserva_reset:
+        for r in righe:
+            if r not in rilevanti and _RE_DETTAGLIO_RESET.search(r):
+                rilevanti.append(r)
+    if rilevanti:
+        uniche = list(dict.fromkeys(rilevanti))
+        cap = min(limite, 200) if len(uniche) > 1 else limite
+        scelte = []
+        tot = 0
+        for r in reversed(uniche):
+            add = len(r) + (1 if scelte else 0)
+            if scelte and tot + add > cap:
+                break
+            scelte.append(r)
+            tot += add
+        scelte.reverse()
+        return "\n".join(scelte)[:limite]
+    return (testo or "").strip()[-limite:]
+
+
 # ---------------------------------------------------------------- esecuzione
 def esegui_su(cfg, nome, livello, prompt, cwd, log_path, categoria=None):
     """Esegue un fornitore. Ritorna (esito, testo, dettaglio, uso) con esito in
-    ok | quota | login | occupato | rete | fermo | errore."""
+    ok | quota | login | occupato | config | rete | fermo | errore."""
     f = cfg["fornitori"][nome]
     if f.get("tipo") == "openai":
         return _esegui_openai(cfg, nome, livello, prompt, log_path, categoria=categoria)
@@ -1611,22 +1673,26 @@ def esegui_su(cfg, nome, livello, prompt, cwd, log_path, categoria=None):
     if m_uso:
         acc["uso"] = {"input": int(m_uso.group(1)), "output": int(m_uso.group(2))}
     uso = acc.get("uso")
-    tutto_err = "".join(righe_err) + (acc.get("errore") or "") + acc.get("grezzo", "")
+    err_righe_src = "\n".join(x for x in ("".join(righe_err), acc.get("errore") or "", acc.get("grezzo", "")) if x)
     fallito = (p.returncode not in (0, None)) or bool(acc.get("errore"))
-    err_match = tutto_err or (testo if fallito else "")
+    err_match = err_righe_src or (testo if fallito else "")
+    pat_config = _pattern_fornitore(f, "pattern_config", _PATTERN_CONFIG_PREDEFINITO)
     if motivo == "quota" or (fallito and re.search(pat_quota, err_match, re.I)):
-        return "quota", testo, err_match[-400:], uso
+        return "quota", testo, _seleziona_dettaglio(err_match, 400, extra_pat=pat_quota, preserva_reset=True), uso
     if fallito and re.search(pat_login, err_match, re.I):
-        return "login", testo, err_match[-300:], uso
+        return "login", testo, _seleziona_dettaglio(err_match, 300, extra_pat=pat_login), uso
     if p.returncode == 75 or re.search(r"^OCCUPATO", err_match, re.M):
         return "occupato", testo, err_match.strip()[-200:], uso
+    if fallito and pat_config and re.search(pat_config, err_match, re.I):
+        return "config", testo, _seleziona_dettaglio(err_match, 400, extra_pat=pat_config), uso
     pat_rete = cfg["esecuzione"].get("pattern_rete")
     if fallito and pat_rete and f.get("quota", {}).get("metodo") != "locale" and re.search(pat_rete, err_match, re.I):
-        return "rete", testo, err_match[-400:], uso
+        return "rete", testo, _seleziona_dettaglio(err_match, 400, extra_pat=pat_rete), uso
     if motivo:
         return "fermo", testo, motivo, uso
     if fallito:
-        return "errore", testo, (acc.get("errore") or tutto_err[-400:] or t("regista.exit_code", code=p.returncode)), uso
+        dett_err = _seleziona_dettaglio(err_righe_src, 400) or acc.get("errore") or t("regista.exit_code", code=p.returncode)
+        return "errore", testo, dett_err, uso
     return "ok", testo, "", uso
 
 
@@ -2200,9 +2266,16 @@ def cmd_esegui(a):
     for idx, (nome, scelta) in enumerate(scelte):
         f = cfg["fornitori"][nome]
         livello = scelta or a.livello or f.get("livello_predefinito", "alto")
+        stato = _aggiorna_stato_da_disco(cfg, stato, nome)
         ok, perche = disponibile(cfg, nome, stato, livello)
         if not ok:
-            passaggi.append(t("regista.run_skipped", label=nome if not scelta else nome + "/" + scelta["etichetta"], reason=perche))
+            lbl = nome if not scelta else nome + "/" + scelta["etichetta"]
+            passaggi.append(t("regista.run_skipped", label=lbl, reason=perche))
+            if a.fornitore:
+                etichetta_pre = livello["etichetta"] if isinstance(livello, dict) else livello
+                print(t("regista.run_forced_unavail", prov=nome, label=etichetta_pre, reason=perche))
+                print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                return 1
             continue
         prompt = _istruzioni_operaio(cfg, f, formato) + "\n\n" + task_hdr + "\n" + compito
         file_mod = _file_modificati(cwd, inizio_delega) if (interrotto and not _senza_strumenti(f)) else []
@@ -2211,7 +2284,19 @@ def cmd_esegui(a):
         modello_reale, _, _ = _risolvi_modello(f, livello)
         etichetta = livello["etichetta"] if isinstance(livello, dict) else livello
         tentativi_rete = 0
+        saltato_dopo_rete = False
         while True:
+            if tentativi_rete > 0:
+                stato = _aggiorna_stato_da_disco(cfg, stato, nome)
+                ok_r, perche_r = disponibile(cfg, nome, stato, livello)
+                if not ok_r:
+                    passaggi.append(t("regista.run_skipped", label=nome + "/" + etichetta, reason=perche_r))
+                    if a.fornitore:
+                        print(t("regista.run_forced_unavail", prov=nome, label=etichetta, reason=perche_r))
+                        print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                        return 1
+                    saltato_dopo_rete = True
+                    break
             t0 = time.time()
             esito, testo, dett, uso = esegui_su(cfg, nome, livello, prompt, cwd, log_path, categoria=a.categoria)
             durata = round(time.time() - t0, 1)
@@ -2238,6 +2323,8 @@ def cmd_esegui(a):
                 return 3
             break
 
+        if saltato_dopo_rete:
+            continue
         if esito == "ok":
             pulisci_login(cfg, nome)
             scrivi_risultato(testo)
@@ -2250,6 +2337,9 @@ def cmd_esegui(a):
             segna_esaurito(cfg, nome, t("regista.run_quota_during_task"), dett)
         elif esito == "login":
             segna_login(cfg, nome, dett.strip() or t("regista.run_auth_failed"))
+        elif esito == "config":
+            print(t("regista.run_config_hint", prov=nome, label=etichetta, arm=modello_reale, detail=dett[:160]),
+                  file=sys.stderr, flush=True)
         # Accumula lavoro parziale solo dal testo prodotto su interruzione, mai errori CLI
         if esito in ("fermo", "quota", "timeout"):
             interrotto = True
@@ -2383,6 +2473,26 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
     CA = I.get("cascata") or {}
     salti_max = CA.get("salti_max", 2)
     timeout_ver = CA.get("timeout_verifica_secondi", 300)
+    # A1: pre-controllo --verifica prima di lanciare qualsiasi operaio
+    if a.verifica:
+        t0_pre = time.time()
+        stato_pre, dett_pre = X.precontrollo_verifica(a.verifica, cwd, timeout_ver)
+        durata_pre = round(time.time() - t0_pre, 1)
+        if stato_pre == "rotto":
+            registra(cfg, {"id": ident, "fornitore": None, "livello": None, "esito": "controllo-rotto",
+                           "tipo": a.categoria or "predefinita", "categoria": a.categoria, "macro": piano["macro"],
+                           "difficolta": piano["difficolta"], "fonte_difficolta": piano["fonte_difficolta"],
+                           "rubrica": rub, "ruolo": piano["ruolo"], "braccio": None, "modello": None,
+                           "effort": None, "durata_s": durata_pre, "dettaglio": dett_pre[:200],
+                           "compito": compito[:140], "uso": None, "esito_qualita": "controllo-rotto",
+                           "qualita_fonte": "precontrollo", "motivo_qualita": dett_pre[:200],
+                           "controllo": piano["controllo"], "cascata": 0, "tentativo": 0,
+                           "forzato": piano["forzato"]})
+            print(t("regista.run_esito_check_broken", id=ident, reason=dett_pre[:200]))
+            return 5
+        if stato_pre == "ok":
+            print(t("regista.run_precheck_already_pass"), file=sys.stderr, flush=True)
+
     formato = X.formato_risposta(cfg, a.categoria)
     attese_rete = cfg["esecuzione"].get("attese_rete_secondi", [60, 120, 240])
     lim = cfg["esecuzione"].get("max_caratteri_lavoro_parziale", 20000)
@@ -2394,11 +2504,30 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
     interrotto = False
     inizio_delega = time.time()
     tentativo = 0
+    ko_verifica_precedenti = {}  # norm_output -> chiave braccio
+    ultimo_arm_ko = None
 
     def prossimo_tecnico():
         if piano["forzato"]:
             return None
         return next((c for c in piano["ordine"] if c["chiave"] not in provati), None)
+
+    def reinstrada_senza(forn_escluso):
+        nonlocal piano
+        escludi.add(forn_escluso)
+        try:
+            piano_nuovo = X.pianifica(R, cfg, stato, a.categoria, escludi=escludi, **op)
+        except ValueError:
+            return None
+        if not piano_nuovo or not piano_nuovo["ordine"]:
+            return None
+        piano = piano_nuovo
+        if salti > 0 and ultimo_arm_ko is not None:
+            cand = X.prossimo_salto(cfg, piano, ultimo_arm_ko, provati, ultimo_salto=(salti >= salti_max))
+            if cand is not None:
+                cand["_esplorazione"] = False
+                return cand
+        return next((x for x in piano["ordine"] if x["chiave"] not in provati), None)
 
     while corrente is not None:
         c = corrente
@@ -2407,17 +2536,33 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
         f = cfg["fornitori"][nome]
         scelta = {"modello": c["modello"], "effort": c["effort"], "etichetta": c["etichetta"]}
         etichetta = c["etichetta"]
+        # A2: rileggi da disco lo stato delle quote prima di ogni avvio (nessuna rete)
+        stato = _aggiorna_stato_da_disco(cfg, stato)
         ok, perche = disponibile(cfg, nome, stato, scelta)
         if not ok:
             passaggi.append(t("regista.run_skipped", label=nome + "/" + etichetta, reason=perche))
-            corrente = prossimo_tecnico()
+            if piano["forzato"] or a.fornitore:
+                print(t("regista.run_forced_unavail", prov=nome, label=etichetta, reason=perche))
+                if parziale.strip():
+                    scrivi_risultato(parziale)
+                print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                return 1
+            print(t("regista.run_rerouted_quota", prov=nome, label=etichetta, reason=perche), file=sys.stderr, flush=True)
+            corrente = reinstrada_senza(nome)
             continue
         prompt = _istruzioni_operaio(cfg, f, formato) + "\n\n" + task_hdr + "\n" + compito
         file_mod = _file_modificati(cwd, inizio_delega) if (interrotto and not _senza_strumenti(f)) else []
         prompt += _blocco_parziale(cfg, parziale, file_mod) + nota_cascata
         quota_prima = _quota_istantanea(stato, nome)
         tentativi_rete = 0
+        non_disp_retry = None
         while True:
+            if tentativi_rete > 0:
+                stato = _aggiorna_stato_da_disco(cfg, stato)
+                ok_r, perche_r = disponibile(cfg, nome, stato, scelta)
+                if not ok_r:
+                    non_disp_retry = perche_r
+                    break
             tentativo += 1
             t0 = time.time()
             marca = X.segna_in_corso(R, cfg, ident, nome, c["chiave"])
@@ -2432,7 +2577,17 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             if esito == "ok":
                 if a.verifica:
                     okv, motivo_q = X.esegui_verifica(a.verifica, cwd, timeout_ver)
-                    qual, fonte_q = ("ok" if okv else "ko"), "verifica"
+                    fonte_q = "verifica"
+                    if okv:
+                        qual = "ok"
+                    else:
+                        norm_q = X.normalizza_output_verifica(motivo_q)
+                        if norm_q and norm_q in ko_verifica_precedenti and ko_verifica_precedenti[norm_q] != c["chiave"]:
+                            qual = "controllo-sospetto"
+                        else:
+                            qual = "ko"
+                            if norm_q:
+                                ko_verifica_precedenti.setdefault(norm_q, c["chiave"])
                 elif criteri is not None:
                     qual, motivo_q, chiave_v = X.verifica_criteri(
                         R, cfg, criteri, testo, _file_modificati(cwd, inizio_delega), cwd, c["famiglia"], stato,
@@ -2498,8 +2653,33 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                 return 3
             break
 
+        if non_disp_retry is not None:
+            passaggi.append(t("regista.run_skipped", label=nome + "/" + etichetta, reason=non_disp_retry))
+            if piano["forzato"] or a.fornitore:
+                print(t("regista.run_forced_unavail", prov=nome, label=etichetta, reason=non_disp_retry))
+                if parziale.strip():
+                    scrivi_risultato(parziale)
+                print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                return 1
+            print(t("regista.run_rerouted_quota", prov=nome, label=etichetta, reason=non_disp_retry),
+                  file=sys.stderr, flush=True)
+            corrente = reinstrada_senza(nome)
+            continue
+
         if esito == "ok":
             pulisci_login(cfg, nome)
+            if qual == "controllo-sospetto":
+                out = scrivi_risultato(testo)
+                print(t(
+                    "regista.run_esito_check_suspect",
+                    prov=nome,
+                    label=etichetta,
+                    id=ident,
+                    out=out,
+                    reason=(motivo_q or t("worker.cascade_check_failed"))[:160],
+                ))
+                print(t("regista.run_steps", steps=" | ".join(passaggi)))
+                return 5
             if qual != "ko":
                 out = scrivi_risultato(testo)
                 q_txt = t("regista.run_qual_done", qual=qual, src=fonte_q) if qual else t("regista.run_qual_pending", id=ident)
@@ -2508,6 +2688,7 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                     print(t("regista.run_steps", steps=" | ".join(passaggi)))
                 print(incapsula_dati(riassunto(testo, a.righe), t("worker.summary_label")))
                 return 0
+            ultimo_arm_ko = c
             prossimo = None
             if piano["cascata_ok"] and salti < salti_max:
                 prossimo = X.prossimo_salto(cfg, piano, c, provati, ultimo_salto=(salti + 1 >= salti_max))
@@ -2567,6 +2748,9 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             segna_esaurito(cfg, nome, t("regista.run_quota_during_task"), dett)
         elif esito == "login":
             segna_login(cfg, nome, dett.strip() or t("regista.run_auth_failed"))
+        elif esito == "config":
+            print(t("regista.run_config_hint", prov=nome, label=etichetta, arm=c["chiave"], detail=dett[:160]),
+                  file=sys.stderr, flush=True)
         if esito in ("fermo", "quota", "timeout"):
             interrotto = True
             if testo.strip():

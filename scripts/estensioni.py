@@ -87,7 +87,7 @@ def calcola_bilancio(R, cfg, giorni=7):
                                               "token_input": 0, "token_output": 0})
         f["deleghe"] += 1
         f["ok"] += v.get("esito") == "ok"
-        f["passaggi"] += v.get("esito") in ("fermo", "quota", "login", "errore", "occupato")
+        f["passaggi"] += v.get("esito") in ("fermo", "quota", "login", "errore", "occupato", "config")
         f["durata_tot"] += v.get("durata_s") or 0
         uso = v.get("uso") or {}
         f["token_input"] += uso.get("input") or 0
@@ -913,6 +913,14 @@ def statistiche(R, cfg, voci=None):
     tok, minuti, tech, qual, dq, cd = {}, {}, {}, {}, {}, {}
     ultimo_ok = {}
     per_id = {}
+    _esiti_ctrl_non_valido = ("controllo-rotto", "controllo-sospetto")
+    ids_ctrl_non_valido = {
+        v.get("id") for v in deleghe
+        if v.get("id") and (
+            v.get("esito") in _esiti_ctrl_non_valido
+            or v.get("esito_qualita") in _esiti_ctrl_non_valido
+        )
+    }
     for i, v in enumerate(deleghe):
         if v.get("ruolo") == "verificatore":
             continue
@@ -921,7 +929,7 @@ def statistiche(R, cfg, voci=None):
         v["_macro"] = v.get("macro") or macro_di(cfg, v.get("categoria") or v.get("tipo"))
         per_id.setdefault(v.get("id"), []).append(i)
         es = v.get("esito")
-        if k and es not in ("rete", "quota", "occupato"):
+        if k and es not in ("rete", "quota", "occupato", "config", "controllo-rotto"):
             t = tech.setdefault(k, [0, 0, []])
             t[0] += 1
             if es in ("errore", "fermo", "login"):
@@ -952,13 +960,19 @@ def statistiche(R, cfg, voci=None):
     for i, v in enumerate(deleghe):
         if v.get("ruolo") == "verificatore" or not v.get("_braccio"):
             continue
-        val = _qual_valore(v.get("esito_qualita"))
-        reg = esiti_reg.get(v.get("id"))
-        if reg is not None and ultimo_ok.get(v.get("id")) == i:
+        vid = v.get("id")
+        eq = v.get("esito_qualita")
+        reg = esiti_reg.get(vid)
+        if reg is not None and ultimo_ok.get(vid) == i:
             val = _qual_valore(reg.get("esito_regista"))
+        elif eq in _esiti_ctrl_non_valido or v.get("esito") == "controllo-rotto" or vid in ids_ctrl_non_valido:
+            # Esiti di controllo rotto/sospetto non devono mai pesare su alpha/beta (ne' accettazione implicita)
+            continue
+        else:
+            val = _qual_valore(eq)
         if val is not None:
-            con_esito.add(v.get("id"))
-        elif v.get("esito") == "ok" and ultimo_ok.get(v.get("id")) == i:
+            con_esito.add(vid)
+        elif v.get("esito") == "ok" and ultimo_ok.get(vid) == i:
             q = R.da_iso(v.get("quando"))
             if q and (adesso - q).total_seconds() > ore_impl * 3600:
                 val = peso_impl
@@ -973,10 +987,13 @@ def statistiche(R, cfg, voci=None):
             g["neg"] += -val * g["peso"]
         g["n"] += 1
         g["peso"] *= dec
-    # soglia P7/P8: ultime N deleghe concluse con esito tecnico ok
+    # soglia P7/P8: ultime N deleghe concluse con esito tecnico ok (esclusi controlli rotti/sospetti senza esito umano)
     A = I.get("apprendimento") or {}
     n_fin = A.get("finestra_deleghe", 30)
-    ids_ok = sorted(ultimo_ok, key=lambda x: ultimo_ok[x])[-n_fin:]
+    ids_ok = sorted(
+        (x for x in ultimo_ok if x not in ids_ctrl_non_valido or x in esiti_reg),
+        key=lambda x: ultimo_ok[x],
+    )[-n_fin:]
     n_con = sum(1 for x in ids_ok if x in con_esito)
     pct = round(100.0 * n_con / len(ids_ok), 1) if ids_ok else 0.0
     gate = {"con_esito": n_con, "totale": len(ids_ok), "percento": pct,
@@ -1505,6 +1522,61 @@ def formato_risposta(cfg, categoria):
 
 
 # ---------------------------------------------------------------- controlli di qualita' (P6, P7, P11)
+_RE_VERIFICA_ROTTA = re.compile(
+    r"syntax error|unexpected EOF|command not found|No such file or directory: .*(?:sh|bash)",
+    re.I,
+)
+_RE_TMP_PATH = re.compile(
+    r"(?:/private)?/(?:var/folders|tmp)/[^\s'\"`,;:)\]]+"
+    r"|[A-Za-z]:\\[^\s'\"`,;:)\]]*\\(?:Temp|tmp)\\[^\s'\"`,;:)\]]+",
+    re.I,
+)
+_RE_DURATA = re.compile(
+    r"\b\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\b"
+    r"|\b\d+(?:\.\d+)?\s*(?:ms|us|ns|µs|sec|secs|seconds?|min|mins|minutes?|hrs?|hours?|s|m|h)\b",
+    re.I,
+)
+_RE_HEX_ADDR = re.compile(r"(?<![0-9a-fA-F])0x[0-9a-fA-F]+")
+_RE_NUMERI = re.compile(r"\d+(?:\.\d+)?")
+
+
+def normalizza_output_verifica(testo):
+    """Normalizza l'output di --verifica togliendo percorsi temporanei, durate, indirizzi hex e numeri.
+    Ritorna '' se l'output non contiene altro oltre al codice d'uscita (es. 'exit 1')."""
+    if not testo:
+        return ""
+    s_raw = str(testo).strip()
+    corpo = re.sub(r"^exit\s+-?\d+\s*:?\s*", "", s_raw, flags=re.I)
+    if not corpo.strip():
+        return ""
+    s = _RE_TMP_PATH.sub("<TMP>", s_raw)
+    s = _RE_DURATA.sub("<DUR>", s)
+    s = _RE_HEX_ADDR.sub("<HEX>", s)
+    s = _RE_NUMERI.sub("<N>", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def precontrollo_verifica(comando, cwd, timeout):
+    """Esegue --verifica una volta prima di delegare per intercettare comandi rotti (126/127 o errori shell).
+    Ritorna (stato, dettaglio) con stato in ('ok', 'ko', 'rotto')."""
+    import subprocess
+    try:
+        r = subprocess.run(comando, shell=True, cwd=cwd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return "ko", t("estensioni.verify_timeout", sec=timeout)
+    except OSError as e:
+        return "rotto", t("estensioni.verify_launch_err", err=e)
+    stderr = r.stderr or ""
+    uscita = ((r.stdout or "") + stderr).strip()
+    dett = "exit %d%s" % (r.returncode, (": " + uscita[-300:]) if uscita else "")
+    if r.returncode in (126, 127) or _RE_VERIFICA_ROTTA.search(stderr):
+        return "rotto", dett
+    if r.returncode == 0:
+        return "ok", dett
+    return "ko", dett
+
+
 def esegui_verifica(comando, cwd, timeout):
     import subprocess
     try:
@@ -1564,6 +1636,8 @@ def verifica_criteri(R, cfg, criteri, risposta, file_mod, cwd, famiglia_operaio,
         if _num(cap.get("contesto_k")) and len(prompt) / 3.5 > frac * cap["contesto_k"] * 1000:
             continue
         sc = {"modello": b["modello"], "effort": b["effort"], "etichetta": b["etichetta"]}
+        if hasattr(R, "_aggiorna_stato_da_disco"):
+            stato = R._aggiorna_stato_da_disco(cfg, stato, b["fornitore"])
         ok, _ = R.disponibile(cfg, b["fornitore"], stato, sc)
         if not ok:
             continue

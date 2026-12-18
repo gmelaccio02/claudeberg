@@ -947,6 +947,30 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "ESITO: controllo-fallito  worker: {prov}/{label}  id: {id}  result: {out}  reason: {reason}  ({stop})",
         "it": "ESITO: controllo-fallito  operaio: {prov}/{label}  id: {id}  risultato: {out}  motivo: {reason}  ({stop})",
     },
+    "regista.run_precheck_already_pass": {
+        "en": "WARNING: --verify command already passes before the worker starts; proceeding anyway.",
+        "it": "AVVISO: il controllo --verifica passa gia' prima del lavoro; proseguo comunque.",
+    },
+    "regista.run_esito_check_broken": {
+        "en": "ESITO: controllo-rotto  id: {id}  --verify command failed pre-check without launching any worker: {reason}  (fix the --verify command and retry)",
+        "it": "ESITO: controllo-rotto  id: {id}  il comando --verifica ha fallito il pre-controllo senza avviare operai: {reason}  (correggi il comando --verifica e riprova)",
+    },
+    "regista.run_esito_check_suspect": {
+        "en": "ESITO: controllo-sospetto  worker: {prov}/{label}  id: {id}  result: {out}  reason: {reason}  (identical check failure on different arms: check the --verify command itself)",
+        "it": "ESITO: controllo-sospetto  operaio: {prov}/{label}  id: {id}  risultato: {out}  motivo: {reason}  (stesso errore del controllo su bracci diversi: controlla il comando --verifica)",
+    },
+    "regista.run_forced_unavail": {
+        "en": "ESITO: unavailable  forced worker {prov}/{label} is no longer available before launch ({reason}); aborted without launching.",
+        "it": "ESITO: non-disponibile  l'operaio forzato {prov}/{label} non e' piu' disponibile prima dell'avvio ({reason}); interrotto senza lanciare.",
+    },
+    "regista.run_rerouted_quota": {
+        "en": "REROUTE: {prov}/{label} became unavailable ({reason}); re-routing excluding {prov}",
+        "it": "REINSTRADAMENTO: {prov}/{label} non e' piu' disponibile ({reason}); reinstrado escludendo {prov}",
+    },
+    "regista.run_config_hint": {
+        "en": "WARNING: model configuration error on {prov}/{label} [{arm}] ({detail}). Arm excluded for this delegation; run `regista inventory --ping` to refresh models.",
+        "it": "AVVISO: errore di configurazione modello su {prov}/{label} [{arm}] ({detail}). Braccio escluso per questa delega; esegui `regista inventario --ping` per aggiornare i modelli.",
+    },
     # quotas / status / probe / sync
     "regista.quota_budget_fmt": {
         "en": "budget {rem:.2f}/{tot:.2f} {cur} ({pct}% left{resets})",

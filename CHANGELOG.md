@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Broken `--verify` pre-check & suspect cascade guard**: runs `--verify` once before delegating; shell syntax errors or exit `126`/`127` abort without launching any worker (`controllo-rotto`, exit code `5`), while an already-passing check prints a warning and continues. During cascades, identical normalized verification failures (ignoring numbers, durations, hex addresses, and temp paths) across different arms stop the cascade with `esito_qualita = "controllo-sospetto"` (exit code `5`). Both `controllo-rotto` and `controllo-sospetto` (plus earlier `ko` attempts of the same suspect delegation) are excluded from P7 Beta learning and implicit acceptance.
+- **Parallel quota bursts**: before every worker launch (initial attempt, handovers, cascades, retries, and criteria verifiers), `quote.json` is re-read from disk under `quote.lock` (no network calls) so exhaustion written by parallel processes immediately triggers re-routing (or exits without launching on forced runs). Extended default quota pattern with `quota reached`, `third-party usage limit`, and `individual quota`.
+- **Outcome classification & error detail extraction**: invalid model selection errors (e.g., AGY `invalid model selection`) now classify as `config` (checked before `rete`/`errore`), never retry on the same arm, exclude that arm for the delegation, and suggest `regista inventory --ping`. Error details saved to `registro.jsonl` prefer lines matching `error|ERROR|usage limit|turn.failed` instead of initial stderr warnings (e.g., Codex `WARN codex_mcp_startup`).
+- **`ping_quote_claude()` closure bug**: renamed the thread loop variable (`t` $\to$ `thread`) so `uno()` no longer fails with `TypeError: 'Thread' object is not callable` when calling i18n `t(...)`.
+
 ## [0.1.1] - 2026-12-11
 
 ### Fixed
