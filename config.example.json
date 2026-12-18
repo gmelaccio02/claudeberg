@@ -1371,7 +1371,31 @@
       "verifica": "For verification: one-line verdict, then only issues found as a bullet list.",
       "visione": "For vision: one-line verdict, then only issues found as a bullet list."
     },
-    "righe_instrada": 12
+    "righe_instrada": 12,
+    "cache": {
+      "attiva": true,
+      "ttl_ore": 168,
+      "max_mb": 50,
+      "categorie_ammesse": [
+        "serie",
+        "sintesi",
+        "verifica",
+        "documenti",
+        "dati",
+        "email"
+      ],
+      "pattern_sensibili": "(?i)(password|api[_-]?key|secret|bearer|\\.env|private[_-]?key)"
+    },
+    "accorpamento": {
+      "attivo": true,
+      "categorie": [
+        "serie"
+      ],
+      "max_elementi": 8,
+      "max_token_elemento": 1500,
+      "contesto_frazione_max": 0.35,
+      "riprova_singoli_su_errore": true
+    }
   },
   "pannello": {
     "inventario": null,

@@ -16,10 +16,12 @@ Comandi (via `regista`, alias inglesi tra parentesi):
   regista misura (measure) FILE_O_DIR [FILE_O_DIR ...]
 """
 import datetime as dt
+import hashlib
 import json
 import math
 import os
 import re
+import secrets
 import stat
 import sys
 import time
@@ -68,6 +70,8 @@ def cmd_esito(R, a):
         print(t("common.error_prefix", msg=e), file=sys.stderr)
         return 2
     R.registra(cfg, {"evento": "esito", "id": ident, "esito_regista": a.valore, "nota": (a.nota or "")[:300]})
+    if a.valore in ("rifatto", "scartato"):
+        cache_invalida_per_id(R, cfg, ident)
     print(t("estensioni.outcome_recorded", id=ident, val=a.valore))
     return 0
 
@@ -344,6 +348,8 @@ def calcola_confronto_router(R, cfg, voci_finestra, tutte_voci=None, baseline=No
             continue
         if any(r.get("diretta") for r in operai):
             escluse["diretta"] += 1
+            continue
+        if any(r.get("cache_hit") for r in operai):
             continue
         if any(r.get("esito") == "controllo-rotto" or r.get("esito_qualita") == "controllo-rotto" for r in operai):
             escluse["controllo_rotto"] += 1
@@ -722,7 +728,14 @@ def calcola_bilancio(R, cfg, giorni=7, confronta=None, baseline=None):
         ts = R.da_iso(v.get("quando"))
         if ts is not None and ts >= limite:
             voci.append(v)
-    deleghe = [v for v in voci if v.get("evento") != "esito" and v.get("fornitore")]
+    deleghe_tutte = [v for v in voci if v.get("evento") != "esito" and v.get("fornitore")]
+    cache_hits = [v for v in deleghe_tutte if v.get("cache_hit")]
+    deleghe = [v for v in deleghe_tutte if not v.get("cache_hit")]
+    chiamate_batch_risparmiate = sum(
+        max(0, int(v.get("batch_dimensione") or 1) - 1)
+        for v in deleghe
+        if _num(v.get("batch_dimensione")) and int(v.get("batch_dimensione") or 1) > 1
+    )
     esiti = {v["id"]: v["esito_regista"] for v in voci if v.get("evento") == "esito"}
     mis = cfg.get("misura") or {}
     avvio = mis.get("costo_avvio_operaio_claude", 45000)
@@ -783,7 +796,8 @@ def calcola_bilancio(R, cfg, giorni=7, confronta=None, baseline=None):
     out = {"giorni": giorni, "deleghe": len(deleghe), "per_fornitore": per_f,
            "deleghe_ok_fuori_da_claude": len(fuori), "token_elaborati_fuori_da_claude": tok_fuori,
            "stima_token_claude_risparmiati": risparmio, "costo_avvio_considerato": avvio,
-           "qualita": gruppi, "deleghe_ok_senza_esito": senza_esito, "suggerimenti": suggerimenti}
+           "qualita": gruppi, "deleghe_ok_senza_esito": senza_esito, "suggerimenti": suggerimenti,
+           "cache_hit": len(cache_hits), "chiamate_batch_risparmiate": chiamate_batch_risparmiate}
     if confronto is not None:
         out["confronto_router"] = confronto
     return out
@@ -918,6 +932,12 @@ def cmd_bilancio(R, a):
         saved=b["stima_token_claude_risparmiati"],
         start=b["costo_avvio_considerato"],
     ))
+    if b.get("cache_hit") or b.get("chiamate_batch_risparmiate"):
+        print(t(
+            "estensioni.report_cache_batch_line",
+            hits=b.get("cache_hit", 0),
+            batch_saved=b.get("chiamate_batch_risparmiate", 0),
+        ))
     if b["deleghe_ok_senza_esito"]:
         print(t("estensioni.report_unrated", n=b["deleghe_ok_senza_esito"]))
     for s in b["suggerimenti"]:
@@ -1659,7 +1679,7 @@ def statistiche(R, cfg, voci=None):
     adesso = R.ora()
     deleghe, esiti_reg = [], {}
     for v in voci:
-        if not isinstance(v, dict) or v.get("prova"):
+        if not isinstance(v, dict) or v.get("prova") or v.get("cache_hit"):
             continue
         if v.get("evento") == "esito" and v.get("id"):
             esiti_reg[v["id"]] = v
@@ -2662,3 +2682,371 @@ def cmd_pulisci_registro(R, a):
         R.scrivi_testo_atomico(path, "\n".join(nuove) + ("\n" if nuove else ""))
         print(t("estensioni.clean_written", bak=bak))
     return 0
+
+
+# ---------------------------------------------------------------- cache esatta e accorpamento (Funzione 9)
+_CACHE_CAT_DEFAULT = ("serie", "sintesi", "verifica", "documenti", "dati", "email")
+_CACHE_PAT_SENSIBILI = r"(?i)(password|api[_-]?key|secret|bearer|\.env|private[_-]?key)"
+
+
+def cache_cfg(cfg):
+    I = _I(cfg)
+    raw = I.get("cache") if isinstance(I.get("cache"), dict) else {}
+    cats = raw.get("categorie_ammesse")
+    return {
+        "attiva": bool(raw.get("attiva", True)),
+        "ttl_ore": float(raw["ttl_ore"]) if _num(raw.get("ttl_ore")) else 168.0,
+        "max_mb": float(raw["max_mb"]) if _num(raw.get("max_mb")) else 50.0,
+        "categorie_ammesse": list(cats) if isinstance(cats, list) else list(_CACHE_CAT_DEFAULT),
+        "pattern_sensibili": raw.get("pattern_sensibili") if "pattern_sensibili" in raw else _CACHE_PAT_SENSIBILI,
+    }
+
+
+def cache_ammessa(cfg, categoria, strumenti, compito="", input_paths=(), criteri="", no_cache=False):
+    if no_cache or strumenti:
+        return False
+    cc = cache_cfg(cfg)
+    if not cc["attiva"]:
+        return False
+    if not categoria or categoria not in cc["categorie_ammesse"]:
+        return False
+    pat = cc["pattern_sensibili"]
+    if pat:
+        try:
+            rx = re.compile(pat)
+        except re.error:
+            rx = None
+        if rx is not None:
+            if rx.search(compito or "") or rx.search(criteri or ""):
+                return False
+            for p in input_paths or ():
+                if rx.search(str(p)):
+                    return False
+    return True
+
+
+def _normalizza_prompt_cache(testo):
+    return re.sub(r"<<<(FINE-)?DATI-[0-9a-f]+>>>", r"<<<\1DATI>>>", testo or "")
+
+
+def hash_file_input(R, input_paths=()):
+    hashes = []
+    for p in input_paths or ():
+        with open(R.espandi(p), "rb") as fh:
+            hashes.append(hashlib.sha256(fh.read()).hexdigest())
+    hashes.sort()
+    return hashlib.sha256("|".join(hashes).encode("utf-8")).hexdigest()
+
+
+def chiave_cache(R, prompt_completo, input_paths, braccio, categoria, criteri=""):
+    h_prompt = hashlib.sha256(_normalizza_prompt_cache(prompt_completo).encode("utf-8", errors="replace")).hexdigest()
+    h_input = hash_file_input(R, input_paths)
+    h_crit = hashlib.sha256((criteri or "").encode("utf-8", errors="replace")).hexdigest()
+    raw = "|".join(("v1", h_prompt, h_input, str(braccio or ""), str(categoria or ""), h_crit))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _dir_cache(R, cfg, crea=False):
+    base = os.path.join(R.cartella_dati(cfg), "cache")
+    if crea:
+        R.assicura_dir_privata(base)
+    return base
+
+
+def _iter_voci_cache(cache_dir):
+    if not os.path.isdir(cache_dir):
+        return
+    for pref in os.listdir(cache_dir):
+        sub = os.path.join(cache_dir, pref)
+        if not os.path.isdir(sub):
+            continue
+        for fn in os.listdir(sub):
+            if fn.endswith(".json"):
+                yield os.path.join(sub, fn)
+
+
+def cache_cerca(R, cfg, chiave):
+    cc = cache_cfg(cfg)
+    if not cc["attiva"] or cc["ttl_ore"] <= 0:
+        return None
+    cache_dir = _dir_cache(R, cfg, crea=False)
+    path = os.path.join(cache_dir, chiave[:2], chiave + ".json")
+    if not os.path.exists(path):
+        return None
+    voce = R.leggi_json(path, None)
+    if not isinstance(voce, dict) or "risposta" not in voce:
+        return None
+    adesso = R.ora()
+    scade = R.da_iso(voce.get("scade_il"))
+    creato = R.da_iso(voce.get("creato"))
+    scaduta = False
+    if scade is not None and adesso >= scade:
+        scaduta = True
+    elif creato is not None and (adesso - creato).total_seconds() >= cc["ttl_ore"] * 3600.0:
+        scaduta = True
+    if scaduta:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return None
+    try:
+        voce["ultimo_uso"] = R.iso(adesso)
+        R.scrivi_json(path, voce)
+    except OSError:
+        pass
+    return voce
+
+
+def cache_applica_limite(R, cfg):
+    cc = cache_cfg(cfg)
+    cache_dir = _dir_cache(R, cfg, crea=False)
+    if not os.path.isdir(cache_dir):
+        return 0
+    limite = max(0.0, cc["max_mb"]) * 1024.0 * 1024.0
+    adesso = R.ora()
+    rimosse = 0
+    attive = []
+    tot_bytes = 0
+    for path in list(_iter_voci_cache(cache_dir)):
+        try:
+            sz = os.path.getsize(path)
+        except OSError:
+            continue
+        voce = R.leggi_json(path, None)
+        scade = R.da_iso(voce.get("scade_il")) if isinstance(voce, dict) else None
+        if not isinstance(voce, dict) or (scade is not None and adesso >= scade):
+            try:
+                os.unlink(path)
+                rimosse += 1
+            except OSError:
+                pass
+            continue
+        lu = R.da_iso(voce.get("ultimo_uso")) or R.da_iso(voce.get("creato")) or adesso
+        attive.append((lu, sz, path))
+        tot_bytes += sz
+    if tot_bytes > limite:
+        attive.sort(key=lambda x: x[0])
+        for _, sz, path in attive:
+            if tot_bytes <= limite:
+                break
+            try:
+                os.unlink(path)
+                tot_bytes -= sz
+                rimosse += 1
+            except OSError:
+                pass
+    return rimosse
+
+
+def cache_salva(R, cfg, chiave, *, id_origine, braccio, fornitore, livello, modello, effort,
+                categoria, esito_qualita, qualita_fonte, risposta):
+    cc = cache_cfg(cfg)
+    if not cc["attiva"] or cc["ttl_ore"] <= 0:
+        return None
+    cache_dir = _dir_cache(R, cfg, crea=True)
+    sub = R.assicura_dir_privata(os.path.join(cache_dir, chiave[:2]))
+    path = R.percorso_confinato(sub, chiave + ".json")
+    adesso = R.ora()
+    scade = adesso + dt.timedelta(hours=float(cc["ttl_ore"]))
+    voce = {
+        "v": 1,
+        "chiave": chiave,
+        "creato": R.iso(adesso),
+        "scade_il": R.iso(scade),
+        "ultimo_uso": R.iso(adesso),
+        "id_origine": id_origine,
+        "braccio": braccio,
+        "fornitore": fornitore,
+        "livello": livello,
+        "modello": modello,
+        "effort": effort,
+        "categoria": categoria,
+        "esito_qualita": esito_qualita,
+        "qualita_fonte": qualita_fonte,
+        "risposta": risposta,
+        "dimensione": len((risposta or "").encode("utf-8", errors="replace")),
+    }
+    R.scrivi_json(path, voce)
+    cache_applica_limite(R, cfg)
+    return path
+
+
+def cache_invalida_per_id(R, cfg, ident):
+    cache_dir = _dir_cache(R, cfg, crea=False)
+    if not os.path.isdir(cache_dir):
+        return 0
+    rimosse = 0
+    for path in list(_iter_voci_cache(cache_dir)):
+        voce = R.leggi_json(path, None)
+        if isinstance(voce, dict) and voce.get("id_origine") == ident:
+            try:
+                os.unlink(path)
+                rimosse += 1
+            except OSError:
+                pass
+    return rimosse
+
+
+def cache_statistiche(R, cfg):
+    cache_dir = _dir_cache(R, cfg, crea=False)
+    if not os.path.isdir(cache_dir):
+        return {"entries": 0, "expired": 0, "size_bytes": 0, "path": cache_dir}
+    adesso = R.ora()
+    entries, expired, size_bytes = 0, 0, 0
+    for path in _iter_voci_cache(cache_dir):
+        entries += 1
+        try:
+            size_bytes += os.path.getsize(path)
+        except OSError:
+            pass
+        voce = R.leggi_json(path, None)
+        scade = R.da_iso(voce.get("scade_il")) if isinstance(voce, dict) else None
+        if scade is not None and adesso >= scade:
+            expired += 1
+    return {"entries": entries, "expired": expired, "size_bytes": size_bytes, "path": cache_dir}
+
+
+def cache_svuota(R, cfg):
+    cache_dir = _dir_cache(R, cfg, crea=False)
+    if not os.path.isdir(cache_dir):
+        return {"count": 0, "size_bytes": 0, "path": cache_dir}
+    count, size_bytes = 0, 0
+    for path in list(_iter_voci_cache(cache_dir)):
+        try:
+            size_bytes += os.path.getsize(path)
+        except OSError:
+            pass
+        try:
+            os.unlink(path)
+            count += 1
+        except OSError:
+            pass
+    for pref in os.listdir(cache_dir):
+        sub = os.path.join(cache_dir, pref)
+        if os.path.isdir(sub):
+            try:
+                os.rmdir(sub)
+            except OSError:
+                pass
+    return {"count": count, "size_bytes": size_bytes, "path": cache_dir}
+
+
+def accorpamento_cfg(cfg):
+    I = _I(cfg)
+    raw = I.get("accorpamento") if isinstance(I.get("accorpamento"), dict) else {}
+    cats = raw.get("categorie")
+    return {
+        "attivo": bool(raw.get("attivo", True)),
+        "categorie": list(cats) if isinstance(cats, list) else ["serie"],
+        "max_elementi": int(raw["max_elementi"]) if _num(raw.get("max_elementi")) else 8,
+        "max_token_elemento": int(raw["max_token_elemento"]) if _num(raw.get("max_token_elemento")) else 1500,
+        "contesto_frazione_max": float(raw["contesto_frazione_max"]) if _num(raw.get("contesto_frazione_max")) else 0.35,
+        "riprova_singoli_su_errore": bool(raw.get("riprova_singoli_su_errore", True)),
+    }
+
+
+def carica_batch_jsonl(R, path):
+    p = R.espandi(path)
+    try:
+        with open(p, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError as e:
+        raise ValueError(t("regista.run_batch_invalid_file", path=path, err=e))
+    items = []
+    seen_ids = set()
+    for idx, line in enumerate(lines, start=1):
+        s = line.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except ValueError as e:
+            raise ValueError(t("regista.run_batch_invalid_line", line=idx, path=path, err=e))
+        if not isinstance(obj, dict) or not str(obj.get("id") or "").strip() or not isinstance(obj.get("compito"), str) or not obj["compito"].strip():
+            raise ValueError(t("regista.run_batch_invalid_line", line=idx, path=path, err="missing id or compito"))
+        item_id = str(obj["id"]).strip()
+        if item_id in seen_ids:
+            raise ValueError(t("regista.run_batch_duplicate_id", id=item_id, path=path))
+        seen_ids.add(item_id)
+        inp = obj.get("input")
+        if inp is None:
+            inp_list = []
+        elif isinstance(inp, str):
+            inp_list = [inp] if inp.strip() else []
+        elif isinstance(inp, list) and all(isinstance(x, str) for x in inp):
+            inp_list = [x for x in inp if x.strip()]
+        else:
+            raise ValueError(t("regista.run_batch_invalid_line", line=idx, path=path, err="invalid input"))
+        out_p = obj.get("out")
+        if out_p is not None and (not isinstance(out_p, str) or not out_p.strip()):
+            raise ValueError(t("regista.run_batch_invalid_line", line=idx, path=path, err="invalid out"))
+        items.append({"id": item_id, "compito": obj["compito"], "input": inp_list, "out": out_p})
+    if not items:
+        raise ValueError(t("regista.run_batch_empty", path=path))
+    return items
+
+
+def impacchetta_lotti(items, cfg, base_tokens=0, contesto_k=128):
+    ac = accorpamento_cfg(cfg)
+    max_el = max(1, ac["max_elementi"])
+    max_tok_el = max(1, ac["max_token_elemento"])
+    cap_tok = max(1000, int(ac["contesto_frazione_max"] * float(contesto_k or 128) * 1000))
+    lotti, singoli = [], []
+    cur = []
+    cur_tok = base_tokens
+    for it in items:
+        tok = max(1, len(it.get("prompt_testo") or it.get("compito") or "") // 4)
+        if tok > max_tok_el:
+            singoli.append(it)
+            continue
+        ovh = 80
+        if cur and (len(cur) >= max_el or cur_tok + tok + ovh > cap_tok):
+            if len(cur) == 1:
+                singoli.extend(cur)
+            else:
+                lotti.append(cur)
+            cur = [it]
+            cur_tok = base_tokens + tok + ovh
+        else:
+            cur.append(it)
+            cur_tok += tok + ovh
+    if cur:
+        if len(cur) == 1:
+            singoli.extend(cur)
+        else:
+            lotti.append(cur)
+    return lotti, singoli
+
+
+def costruisci_prompt_lotto(R, lotto, lang_op=None):
+    nonce = secrets.token_hex(4)
+    blocks = []
+    for it in lotto:
+        blocks.append(R.incapsula_dati(it["prompt_testo"], etichetta="ID: %s" % it["id"], lang=lang_op))
+    prompt = t(
+        "worker.batch_prompt",
+        _lang=lang_op,
+        n=len(lotto),
+        nonce=nonce,
+        ids=", ".join(it["id"] for it in lotto),
+        items="\n\n".join(blocks),
+    )
+    return nonce, prompt
+
+
+def separa_risposte_lotto(testo, nonce, ids):
+    trovati = {}
+    mancanti = []
+    for item_id in ids:
+        pat = re.compile(
+            r"<<<RISPOSTA-%s-%s>>>\r?\n?(.*?)\r?\n?<<<FINE-RISPOSTA-%s-%s>>>"
+            % (re.escape(nonce), re.escape(item_id), re.escape(nonce), re.escape(item_id)),
+            re.DOTALL,
+        )
+        matches = pat.findall(testo or "")
+        if len(matches) == 1 and matches[0].strip():
+            trovati[item_id] = matches[0].strip()
+        else:
+            mancanti.append(item_id)
+    return trovati, mancanti

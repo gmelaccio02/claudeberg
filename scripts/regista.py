@@ -2138,12 +2138,241 @@ def _file_modificati(cwd, t0):
     return toccati
 
 
+def _risolvi_input_path(path, cwd):
+    p = espandi(path)
+    if os.path.exists(p) or os.path.isabs(p) or not cwd:
+        return p
+    cand = os.path.join(cwd, p)
+    return cand if os.path.exists(cand) else p
+
+
+def _leggi_inputs_compito(inputs, cwd, lang_op):
+    testo = ""
+    risolti = []
+    for path in inputs or []:
+        p = _risolvi_input_path(path, cwd)
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            testo += "\n\n--- FILE %s ---\n%s" % (path, incapsula_dati(fh.read(), lang=lang_op))
+        risolti.append(p)
+    return testo, risolti
+
+
+def _esegui_batch(a, cfg):
+    X = _x()
+    R = sys.modules[__name__]
+    lang_op = _lingua_operai(cfg)
+    cwd = espandi(a.cwd)
+    if not os.path.isdir(cwd):
+        print(t("regista.run_missing_cwd_dir", cwd=cwd), file=sys.stderr)
+        return 2
+    try:
+        items = X.carica_batch_jsonl(R, a.batch)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    dati = cartella_dati(cfg)
+    ris_dir = os.path.join(dati, "risultati")
+    batch_ident = nome_sicuro(a.nome, "--nome") if a.nome else (
+        "batch-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+    )
+    base_compito = (a.compito + "\n\n") if a.compito and a.compito != "-" else ""
+    for it in items:
+        try:
+            inp_txt, inp_risolti = _leggi_inputs_compito(it["input"], cwd, lang_op)
+        except OSError as e:
+            print(t("regista.cannot_read_input", path=",".join(it["input"]), err=e), file=sys.stderr)
+            return 2
+        it["prompt_testo"] = base_compito + it["compito"] + inp_txt
+        it["input_risolti"] = inp_risolti
+        if it["out"]:
+            p_out = espandi(it["out"])
+            it["out_path"] = p_out if os.path.isabs(p_out) else os.path.join(cwd, p_out)
+        else:
+            safe_id = re.sub(r"[^A-Za-z0-9._-]+", "_", it["id"]).strip("._-") or "item"
+            it["out_path"] = percorso_confinato(ris_dir, "%s-%s.md" % (batch_ident, safe_id))
+
+    nuovo = bool(a.modello) or (bool(a.categoria) and X.instradamento_attivo(cfg))
+    escludi = set(x for x in (a.escludi or "").split(",") if x)
+
+    def _run_singolo(it):
+        sub_a = argparse.Namespace(**vars(a))
+        sub_a.batch = None
+        sub_a.compito = it["prompt_testo"]
+        sub_a.input = it["input_risolti"]
+        sub_a.out = it["out_path"]
+        sub_a.nome = "%s-%s" % (batch_ident, re.sub(r"[^A-Za-z0-9._-]+", "_", it["id"]).strip("._-") or "item")
+        # Evita doppia lettura input in cmd_esegui: passiamo input_risolti solo per hash cache via _input_gia_inclusi
+        sub_a._input_gia_inclusi = it["input_risolti"]
+        sub_a.input = []
+        return _cmd_esegui_singolo(sub_a, cfg)
+
+    if not nuovo:
+        ok_n, fail_n = 0, 0
+        for it in items:
+            if _run_singolo(it) == 0:
+                ok_n += 1
+            else:
+                fail_n += 1
+        print(t("regista.run_batch_summary", ok=ok_n, total=len(items), cache=0, batched=0, single=ok_n, failed=fail_n))
+        return 0 if fail_n == 0 else 1
+
+    stato = aggiorna_quote(cfg)
+    try:
+        op = _opzioni_instradamento(a, cfg, items[0]["prompt_testo"], items[0]["input_risolti"])
+        piano = X.pianifica(R, cfg, stato, a.categoria, escludi=escludi, **op)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    if not piano["ordine"]:
+        motivi = sorted({c["motivo"] for c in piano["esclusi"]})
+        print(t("regista.run_esito_no_model", reasons="; ".join(motivi)[:300] or t("regista.run_no_arm_for_cat")))
+        return 1
+    if piano["rete_giu"] and not a.secco:
+        print(t("regista.run_esito_net_down", id=batch_ident))
+        return 3
+
+    sc = piano["scelto"]
+    nome = sc["fornitore"]
+    f = cfg["fornitori"][nome]
+    scelta = {"modello": sc["modello"], "effort": sc["effort"], "etichetta": sc["etichetta"]}
+    formato = X.formato_risposta(cfg, a.categoria)
+    istruzioni = _istruzioni_operaio(cfg, f, formato)
+    task_hdr = t("worker.task_header", _lang=lang_op)
+    ac = X.accorpamento_cfg(cfg)
+
+    cache_n, batched_n, single_n, fail_n = 0, 0, 0, 0
+    rimanenti = []
+    for it in items:
+        usa_c = X.cache_ammessa(
+            cfg, a.categoria, piano["requisiti"]["strumenti"],
+            compito=it["prompt_testo"], input_paths=it["input_risolti"],
+            no_cache=bool(getattr(a, "no_cache", False)),
+        )
+        it["_usa_cache"] = usa_c
+        if usa_c and not a.secco:
+            full_p = istruzioni + "\n\n" + task_hdr + "\n" + it["prompt_testo"]
+            k_c = X.chiave_cache(R, full_p, it["input_risolti"], sc["chiave"], a.categoria)
+            it["_cache_key"] = k_c
+            hit = X.cache_cerca(R, cfg, k_c)
+            if hit is not None:
+                scrivi_testo_atomico(it["out_path"], hit["risposta"])
+                registra(cfg, {
+                    "id": "%s-%s" % (batch_ident, it["id"]),
+                    "fornitore": nome, "livello": sc["etichetta"], "esito": "ok",
+                    "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                    "macro": piano["macro"], "difficolta": piano["difficolta"],
+                    "braccio": sc["chiave"], "modello": sc["modello"], "effort": sc["effort_nome"],
+                    "durata_s": 0.0, "dettaglio": "cache_hit", "compito": it["compito"][:140],
+                    "uso": {"input": 0, "output": 0}, "esito_qualita": hit.get("esito_qualita"),
+                    "qualita_fonte": "cache", "controllo": piano["controllo"],
+                    "cascata": 0, "tentativo": 0, "forzato": piano["forzato"],
+                    "cache_hit": True, "cache_chiave": k_c,
+                })
+                cache_n += 1
+                continue
+        rimanenti.append(it)
+
+    batch_ok = (
+        ac["attivo"]
+        and a.categoria in ac["categorie"]
+        and not a.verifica
+        and not a.criteri
+        and not a.secco
+        and len(rimanenti) >= 2
+    )
+    if batch_ok:
+        cap_k = X.capacita(cfg, sc["pid"]).get("contesto_k", 128)
+        base_tok = max(1, (len(istruzioni) + len(task_hdr)) // 4)
+        lotti, singoli = X.impacchetta_lotti(rimanenti, cfg, base_tokens=base_tok, contesto_k=cap_k)
+    else:
+        lotti, singoli = [], rimanenti
+
+    log_path = percorso_confinato(ris_dir, batch_ident + ".log")
+    for idx_l, lotto in enumerate(lotti, start=1):
+        nonce, batch_prompt = X.costruisci_prompt_lotto(R, lotto, lang_op=lang_op)
+        full_prompt = istruzioni + "\n\n" + task_hdr + "\n" + batch_prompt
+        t0 = time.time()
+        marca = X.segna_in_corso(R, cfg, "%s-L%d" % (batch_ident, idx_l), nome, sc["chiave"])
+        try:
+            esito, testo, dett, uso = esegui_su(cfg, nome, scelta, full_prompt, cwd, log_path, categoria=a.categoria)
+        finally:
+            X.togli_in_corso(marca)
+        durata = round(time.time() - t0, 1)
+        if esito == "ok":
+            trovati, mancanti = X.separa_risposte_lotto(testo, nonce, [it["id"] for it in lotto])
+            for it in lotto:
+                if it["id"] in trovati:
+                    risp = trovati[it["id"]]
+                    scrivi_testo_atomico(it["out_path"], risp)
+                    if it.get("_usa_cache") and it.get("_cache_key"):
+                        X.cache_salva(
+                            R, cfg, it["_cache_key"],
+                            id_origine="%s-%s" % (batch_ident, it["id"]),
+                            braccio=sc["chiave"], fornitore=nome, livello=sc["etichetta"],
+                            modello=sc["modello"], effort=sc["effort_nome"], categoria=a.categoria,
+                            esito_qualita=None, qualita_fonte=None, risposta=risp,
+                        )
+                    batched_n += 1
+            registra(cfg, {
+                "id": "%s-L%d" % (batch_ident, idx_l),
+                "fornitore": nome, "livello": sc["etichetta"], "esito": "ok",
+                "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                "macro": piano["macro"], "difficolta": piano["difficolta"],
+                "braccio": sc["chiave"], "modello": sc["modello"], "effort": sc["effort_nome"],
+                "durata_s": durata, "dettaglio": "batch:%d/%d" % (len(trovati), len(lotto)),
+                "compito": "batch(%d)" % len(lotto), "uso": uso,
+                "controllo": piano["controllo"], "cascata": 0, "tentativo": 1,
+                "forzato": piano["forzato"], "batch_dimensione": len(lotto),
+            })
+            if mancanti:
+                if ac["riprova_singoli_su_errore"]:
+                    print(t("regista.run_batch_fallback_single", n=len(mancanti)), file=sys.stderr, flush=True)
+                    for it in lotto:
+                        if it["id"] in mancanti:
+                            if _run_singolo(it) == 0:
+                                single_n += 1
+                            else:
+                                fail_n += 1
+                else:
+                    fail_n += len(mancanti)
+        else:
+            if ac["riprova_singoli_su_errore"]:
+                print(t("regista.run_batch_fallback_single", n=len(lotto)), file=sys.stderr, flush=True)
+                for it in lotto:
+                    if _run_singolo(it) == 0:
+                        single_n += 1
+                    else:
+                        fail_n += 1
+            else:
+                fail_n += len(lotto)
+
+    for it in singoli:
+        if _run_singolo(it) == 0:
+            single_n += 1
+        else:
+            fail_n += 1
+
+    ok_tot = cache_n + batched_n + single_n
+    print(t("regista.run_batch_summary", ok=ok_tot, total=len(items), cache=cache_n,
+            batched=batched_n, single=single_n, failed=fail_n))
+    return 0 if fail_n == 0 else 1
+
+
 def cmd_esegui(a):
     cfg = carica_config()
-    lang_op = _lingua_operai(cfg)
     if not a.cwd:
         print(t("regista.run_missing_cwd"), file=sys.stderr)
         return 2
+    if getattr(a, "batch", None):
+        return _esegui_batch(a, cfg)
+    if not a.compito:
+        print(t("regista.run_missing_task_or_batch"), file=sys.stderr)
+        return 2
+    return _cmd_esegui_singolo(a, cfg)
+
+
+def _cmd_esegui_singolo(a, cfg):
+    lang_op = _lingua_operai(cfg)
     cwd = espandi(a.cwd)
     if not os.path.isdir(cwd):
         print(t("regista.run_missing_cwd_dir", cwd=cwd), file=sys.stderr)
@@ -2401,8 +2630,11 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
     import shlex
     X = _x()
     R = sys.modules[__name__]
+    inputs_eff = getattr(a, "_input_gia_inclusi", None)
+    if inputs_eff is None:
+        inputs_eff = a.input or []
     try:
-        op = _opzioni_instradamento(a, cfg, compito, a.input or [])
+        op = _opzioni_instradamento(a, cfg, compito, inputs_eff)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2
@@ -2420,7 +2652,7 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
     _avvisa_quota_claude(cfg, stato)
     cat_dichiarata = a.categoria
     cat_usata, avv_cat = X.controlla_coerenza_categoria(
-        cfg, a.categoria, compito, a.input or [], fissa=getattr(a, "categoria_fissa", False))
+        cfg, a.categoria, compito, inputs_eff, fissa=getattr(a, "categoria_fissa", False))
     if avv_cat:
         print(avv_cat, file=sys.stderr, flush=True)
         a.categoria = cat_usata
@@ -2562,6 +2794,42 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             corrente = reinstrada_senza(nome)
             continue
         prompt = _istruzioni_operaio(cfg, f, formato) + "\n\n" + task_hdr + "\n" + compito
+        usa_cache = (
+            tentativo == 0
+            and not interrotto
+            and not nota_cascata
+            and not parziale
+            and X.cache_ammessa(
+                cfg, a.categoria, piano["requisiti"]["strumenti"],
+                compito=compito, input_paths=inputs_eff, criteri=criteri or "",
+                no_cache=bool(getattr(a, "no_cache", False)),
+            )
+        )
+        chiave_c = (
+            X.chiave_cache(R, prompt, inputs_eff, c["chiave"], a.categoria, criteri=criteri or "")
+            if usa_cache else None
+        )
+        if usa_cache and chiave_c:
+            hit = X.cache_cerca(R, cfg, chiave_c)
+            if hit is not None:
+                out = scrivi_risultato(hit["risposta"])
+                registra(cfg, {
+                    "id": ident, "fornitore": nome, "livello": etichetta, "esito": "ok",
+                    "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                    "categoria_dichiarata": cat_dichiarata, "macro": piano["macro"],
+                    "difficolta": piano["difficolta"], "fonte_difficolta": piano["fonte_difficolta"],
+                    "rubrica": rub, "ruolo": piano["ruolo"], "braccio": c["chiave"],
+                    "modello": c["modello"], "effort": c["effort_nome"], "durata_s": 0.0,
+                    "dettaglio": "cache_hit", "compito": compito[:140],
+                    "uso": {"input": 0, "output": 0}, "esito_qualita": hit.get("esito_qualita"),
+                    "qualita_fonte": "cache", "motivo_qualita": "",
+                    "controllo": piano["controllo"], "cascata": 0, "tentativo": 0,
+                    "forzato": piano["forzato"], "cache_hit": True, "cache_chiave": chiave_c,
+                })
+                print(t("regista.run_esito_ok", prov=nome, label=etichetta, id=ident, out=out,
+                        extra=t("regista.cache_hit_note")))
+                print(incapsula_dati(riassunto(hit["risposta"], a.righe), t("worker.summary_label")))
+                return 0
         file_mod = _file_modificati(cwd, inizio_delega) if (interrotto and not _senza_strumenti(f)) else []
         prompt += _blocco_parziale(cfg, parziale, file_mod) + nota_cascata
         quota_prima = _quota_istantanea(stato, nome)
@@ -2736,6 +3004,13 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                 return 5
             if qual != "ko":
                 out = scrivi_risultato(testo)
+                if usa_cache and chiave_c:
+                    X.cache_salva(
+                        R, cfg, chiave_c,
+                        id_origine=ident, braccio=c["chiave"], fornitore=nome, livello=etichetta,
+                        modello=c["modello"], effort=c["effort_nome"], categoria=a.categoria,
+                        esito_qualita=qual, qualita_fonte=fonte_q, risposta=testo,
+                    )
                 q_txt = t("regista.run_qual_done", qual=qual, src=fonte_q) if qual else t("regista.run_qual_pending", id=ident)
                 print(t("regista.run_esito_ok", prov=nome, label=etichetta, id=ident, out=out, extra=q_txt))
                 if len(passaggi) > 1:
@@ -3568,6 +3843,43 @@ def _valida_instradamento(cfg, errori, demo=False):
     fr = sez("formato_risposta")
     if not all(isinstance(x, str) for x in fr.values()):
         errori.append(t("valida.formato_risposta", path="%s.formato_risposta" % P))
+    if "cache" in I:
+        ca_c = I["cache"]
+        if not isinstance(ca_c, dict):
+            errori.append(t("valida.must_be_object", path="%s.cache" % P))
+        else:
+            if "attiva" in ca_c and not isinstance(ca_c["attiva"], bool):
+                errori.append(t("valida.must_be_bool", path="%s.cache.attiva" % P))
+            if "ttl_ore" in ca_c:
+                num("cache", "ttl_ore", ca_c["ttl_ore"], 0)
+            if "max_mb" in ca_c:
+                num("cache", "max_mb", ca_c["max_mb"], 0.1)
+            if "categorie_ammesse" in ca_c and (
+                not isinstance(ca_c["categorie_ammesse"], list)
+                or not all(x in cats for x in ca_c["categorie_ammesse"])
+            ):
+                errori.append(t("valida.existing_categories", path="%s.cache.categorie_ammesse" % P))
+            if ca_c.get("pattern_sensibili"):
+                _controlla_regex(ca_c["pattern_sensibili"], "%s.cache.pattern_sensibili" % P, errori)
+    if "accorpamento" in I:
+        ac_c = I["accorpamento"]
+        if not isinstance(ac_c, dict):
+            errori.append(t("valida.must_be_object", path="%s.accorpamento" % P))
+        else:
+            for k in ("attivo", "riprova_singoli_su_errore"):
+                if k in ac_c and not isinstance(ac_c[k], bool):
+                    errori.append(t("valida.must_be_bool", path="%s.accorpamento.%s" % (P, k)))
+            if "categorie" in ac_c and (
+                not isinstance(ac_c["categorie"], list)
+                or not all(x in cats for x in ac_c["categorie"])
+            ):
+                errori.append(t("valida.existing_categories", path="%s.accorpamento.categorie" % P))
+            if "max_elementi" in ac_c:
+                num("accorpamento", "max_elementi", ac_c["max_elementi"], 1, intero=True)
+            if "max_token_elemento" in ac_c:
+                num("accorpamento", "max_token_elemento", ac_c["max_token_elemento"], 1, intero=True)
+            if "contesto_frazione_max" in ac_c:
+                num("accorpamento", "contesto_frazione_max", ac_c["contesto_frazione_max"], 0.05, 1)
 
 
 def _lingua(cfg):
@@ -4476,6 +4788,21 @@ def _argomenti_instradamento(p):
                    help=t("regista.help_allow_disabled"))
 
 
+def cmd_cache(a):
+    cfg = carica_config()
+    X = _x()
+    R = sys.modules[__name__]
+    az = (a.azione or "").lower()
+    if az in ("clear", "svuota"):
+        res = X.cache_svuota(R, cfg)
+        print(t("regista.cache_cleared", count=res["count"], size_kb=res["size_bytes"] / 1024.0))
+        return 0
+    st = X.cache_statistiche(R, cfg)
+    print(t("regista.cache_stats", path=st["path"], entries=st["entries"],
+            expired=st["expired"], size_kb=st["size_bytes"] / 1024.0))
+    return 0
+
+
 def cmd_pannello(a):
     if QUI not in sys.path:
         sys.path.insert(0, QUI)
@@ -4510,7 +4837,7 @@ def main(argv=None):
     )
     sp = ap.add_subparsers(dest="cmd", required=True)
     e = sp.add_parser("run", aliases=["esegui"], help=t("regista.help_cmd_run"))
-    e.add_argument("compito")
+    e.add_argument("compito", nargs="?", default=None)
     e.add_argument("--level", "--livello", dest="livello", choices=["basso", "medio", "alto", "massimo"])
     e.add_argument("--provider", "--fornitore", dest="fornitore")
     e.add_argument("--da", help=t("regista.help_da"))
@@ -4526,6 +4853,8 @@ def main(argv=None):
     e.add_argument("--name", "--nome", dest="nome")
     e.add_argument("--lines", "--righe", dest="righe", type=int, default=10)
     e.add_argument("--stdin", action="store_true", help=t("regista.help_stdin"))
+    e.add_argument("--no-cache", dest="no_cache", action="store_true", help=t("regista.help_no_cache"))
+    e.add_argument("--batch", dest="batch", default=None, help=t("regista.help_batch"))
     _argomenti_instradamento(e)
     e.add_argument("--dry-run", "--secco", dest="secco", action="store_true", help=t("regista.help_dry_run"))
     ins = sp.add_parser("route", aliases=["instrada"], help=t("regista.help_cmd_route"))
@@ -4599,6 +4928,8 @@ def main(argv=None):
     cat.add_argument("--like", "--come", dest="like", help=t("regista.help_cat_like"))
     cat.add_argument("--description", "--descrizione", dest="descrizione", help=t("regista.help_cat_desc"))
     cat.add_argument("--macro", dest="macro", help=t("regista.help_cat_macro"))
+    ca_cmd = sp.add_parser("cache", help=t("regista.help_cmd_cache"))
+    ca_cmd.add_argument("azione", nargs="?", default="stats", choices=["stats", "clear", "stato", "svuota"])
 
     a = ap.parse_args(argv_list)
     cmd = _ALIAS_CMD.get(a.cmd, a.cmd)
@@ -4636,6 +4967,7 @@ def main(argv=None):
         "start": cmd_start,
         "explain": cmd_explain,
         "category": cmd_category,
+        "cache": cmd_cache,
     }[cmd](a)
 
 

@@ -284,6 +284,17 @@ All defaults below come from `config.example.json` (code fallbacks noted in pare
 | `misura.apgr_fascia_costo` | `[0.2, 0.8]` | Normalized quota-cost interval for APGR-Q trapezoidal integration |
 | `misura.escludi_forzati` | `true` | Exclude forced `--model` delegations from router comparison metrics |
 | `misura.campioni_min_confronto` | `10` | Minimum routed delegations before suppressing low-significance warning |
+| `instradamento.cache.attiva` | `true` | Enable exact response cache for tool-free tasks in `categorie_ammesse` (`--no-cache` bypasses; `regista cache stats\|clear`) |
+| `instradamento.cache.ttl_ore` | `168` | Cache entry TTL in hours (7 days); entries are `0600` under `0700` `<data_dir>/cache/` |
+| `instradamento.cache.max_mb` | `50` | Maximum cache disk footprint in MB (evicts expired first, then LRU) |
+| `instradamento.cache.categorie_ammesse` | `["serie","sintesi","verifica","documenti","dati","email"]` | Categories eligible for exact caching (only when `strumenti == false`) |
+| `instradamento.cache.pattern_sensibili` | `(?i)(password\|api[_-]?key\|secret\|bearer\|\.env\|private[_-]?key)` | Regex on task/input/criteria that bypasses cache read and write |
+| `instradamento.accorpamento.attivo` | `true` | Enable explicit JSONL batch concatenation via `operaio-agy --batch FILE.jsonl` (`{id, compito, input?, out?}`) |
+| `instradamento.accorpamento.categorie` | `["serie"]` | Categories eligible for batch concatenation |
+| `instradamento.accorpamento.max_elementi` | `8` | Maximum items packed into a single batch call |
+| `instradamento.accorpamento.max_token_elemento` | `1500` | Maximum estimated tokens per batched item (larger items run singly) |
+| `instradamento.accorpamento.contesto_frazione_max` | `0.35` | Maximum input context fraction for a concatenated batch |
+| `instradamento.accorpamento.riprova_singoli_su_errore` | `true` | Fall back to single execution only for missing/malformed items after batch split |
 
 ---
 
