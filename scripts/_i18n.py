@@ -951,6 +951,10 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "WARNING: --verify command already passes before the worker starts; proceeding anyway.",
         "it": "AVVISO: il controllo --verifica passa gia' prima del lavoro; proseguo comunque.",
     },
+    "regista.category_exam_override": {
+        "en": "WARNING: exam keywords detected in task/input; overriding category '{declared}' -> 'esami' (use --fixed-category to keep).",
+        "it": "AVVISO: rilevate parole d'esame nel compito/input; correggo categoria '{declared}' -> 'esami' (usa --categoria-fissa per mantenerla).",
+    },
     "regista.run_esito_check_broken": {
         "en": "ESITO: controllo-rotto  id: {id}  --verify command failed pre-check without launching any worker: {reason}  (fix the --verify command and retry)",
         "it": "ESITO: controllo-rotto  id: {id}  il comando --verifica ha fallito il pre-controllo senza avviare operai: {reason}  (correggi il comando --verifica e riprova)",

@@ -8,6 +8,8 @@
 set -euo pipefail
 if [ "$#" -lt 1 ]; then
   echo "Uso / Usage: $(basename "$0") \"compito\" [-] --categoria/--category C --rubrica/--rubric A,D,R --cwd DIR [opzioni]" >&2
+  echo "  --verifica/--verify CMD : passa il file risposta in REGISTA_RISPOSTA / passes response file in REGISTA_RISPOSTA" >&2
+  echo "  --categoria-fissa       : disattiva correzione automatica categoria esami / disable exam category override" >&2
   exit 2
 fi
 _resolve() {

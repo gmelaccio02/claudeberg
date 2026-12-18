@@ -1111,6 +1111,7 @@
         "visione"
       ],
       "pattern_strumenti_compito": "\\b(scrivi|crea|modifica|salva|aggiorna|esegui|lancia|rinomina|sposta)\\b[^\\n]{0,80}(/|~|\\bfile\\b|\\bcartella\\b)",
+      "pattern_esami": "\\b(quiz|esonero|flashcard|domande a risposta multipla|simulazion[ei] d'esame|domande d'esame|prova d'esame)\\b|\\b(?<!in )esam[ei]\\b",
       "contesto_frazione_max": 0.6
     },
     "rubrica": {

@@ -249,6 +249,63 @@ def test_a1_cascata_output_identico_ferma_con_controllo_sospetto(tmp_path):
     assert voci[1]["esito_qualita"] == "controllo-sospetto"
 
 
+def test_b0_cascata_precontrollo_diverso_non_e_sospetto(tmp_path):
+    """Se il precontrollo ha un errore diverso dai due bracci KO identici, NON e' controllo-sospetto."""
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    calls_log = tmp_path / "calls.jsonl"
+    counter_file = tmp_path / "verify_count.txt"
+    verify_script = tmp_path / "check_diff_pre.py"
+    verify_script.write_text(
+        "import pathlib, sys\n"
+        "cf = pathlib.Path(%r)\n"
+        "n = int(cf.read_text()) + 1 if cf.exists() else 1\n"
+        "cf.write_text(str(n))\n"
+        "if n == 1:\n"
+        "    sys.stderr.write('AssertionError: missing implementation\\n')\n"
+        "    sys.exit(1)\n"
+        "if n in (2, 3):\n"
+        "    sys.stderr.write('AssertionError: wrong edge case\\n')\n"
+        "    sys.exit(1)\n"
+        "sys.exit(0)\n" % str(counter_file),
+        encoding="utf-8",
+    )
+
+    cfg = _multi_provider_config(tmp_path, [
+        {"provider": "prov-1", "pid": "arm-1", "model": "m1", "score": 3, "famiglia": "fam-a",
+         "base_lambda": 0.2, "tok_k": 5, "velocita": 120,
+         "env": {"FAKE_AGENT_MODE": "ok", "FAKE_AGENT_LOG": str(calls_log)}},
+        {"provider": "prov-2", "pid": "arm-2", "model": "m2", "score": 4, "famiglia": "fam-b",
+         "base_lambda": 1.0, "tok_k": 10, "velocita": 80,
+         "env": {"FAKE_AGENT_MODE": "ok", "FAKE_AGENT_LOG": str(calls_log)}},
+        {"provider": "prov-3", "pid": "arm-3", "model": "m3", "score": 5, "famiglia": "fam-c",
+         "base_lambda": 3.0, "tok_k": 20, "velocita": 60,
+         "env": {"FAKE_AGENT_MODE": "ok", "FAKE_AGENT_LOG": str(calls_log)}},
+    ], salti_max=2)
+    cfg_path = write_config(tmp_path / "config.json", cfg)
+    env = {"HOME": str(fake_home), "REGISTA_CONFIG": str(cfg_path), "REGISTA_LANG": "it"}
+
+    res = _run_regista([
+        "run", "implementa funzione", "--category", "codice", "--rubric", "0,0,0",
+        "--cwd", str(work_dir),
+        "--verify", "%s %s" % (sys.executable, verify_script),
+        "--name", "casc-diff-pre",
+    ], env_overrides=env)
+    assert res.returncode == 0, res.stdout + res.stderr
+
+    calls = [json.loads(r) for r in calls_log.read_text(encoding="utf-8").splitlines() if r.strip()]
+    assert len(calls) == 3
+
+    reg_path = tmp_path / "data" / "registro.jsonl"
+    voci = [json.loads(r) for r in reg_path.read_text(encoding="utf-8").splitlines() if r.strip()]
+    assert len(voci) == 3
+    assert voci[0]["esito_qualita"] == "ko"
+    assert voci[1]["esito_qualita"] == "ko"
+    assert voci[2]["esito_qualita"] == "ok"
+
+
 def test_a1_p7_esclude_controllo_rotto_e_sospetto(isolated_env):
     R = isolated_env["regista"]
     X = isolated_env["estensioni"]

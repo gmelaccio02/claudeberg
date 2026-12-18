@@ -935,7 +935,7 @@ def statistiche(R, cfg, voci=None):
             if es in ("errore", "fermo", "login"):
                 t[1] += 1
                 t[2].append(R.da_iso(v.get("quando")))
-        if es == "ok" and k:
+        if es == "ok" and k and not v.get("diretta"):
             ultimo_ok[v.get("id")] = i
             uso = v.get("uso") or {}
             if uso.get("output") or uso.get("input"):
@@ -1328,8 +1328,24 @@ def risolvi_forzatura(cfg, modello, effort, fornitore=None):
     return trovati
 
 
+DEFAULT_PATTERN_ESAMI = r"\b(quiz|esonero|flashcard|domande a risposta multipla|simulazion[ei] d'esame|domande d'esame|prova d'esame)\b|\b(?<!in )esam[ei]\b"
+
+
+def controlla_coerenza_categoria(cfg, categoria, compito="", inputs=(), fissa=False):
+    """Se compito o nomi file --input contengono parole d'esame e categoria != 'esami', forza 'esami'."""
+    if fissa or categoria == "esami":
+        return categoria, None
+    REQ = _I(cfg).get("requisiti") or {}
+    pat = REQ.get("pattern_esami") or DEFAULT_PATTERN_ESAMI
+    testo = (compito or "") + "\n" + "\n".join(str(x) for x in (inputs or ()))
+    if pat and re.search(pat, testo, re.I):
+        return "esami", t("regista.category_exam_override", declared=categoria or "")
+    return categoria, None
+
+
 def pianifica(R, cfg, stato, categoria=None, difficolta=None, rubrica=None, ruolo="normale", controllo="regista",
-              escludi=(), fornitore=None, modello=None, effort=None, n_file=0, ctx_tok=0, compito="", rng=None):
+              escludi=(), fornitore=None, modello=None, effort=None, n_file=0, ctx_tok=0, compito="",
+              con_input=False, rng=None):
     """Passi 0-5 del progetto: difficolta', filtri, qualita', costo atteso, scelta, partenza della cascata."""
     import random
     rng = rng or random.Random()
@@ -1349,9 +1365,11 @@ def pianifica(R, cfg, stato, categoria=None, difficolta=None, rubrica=None, ruol
         if categoria:
             avvisi.append(t("estensioni.plan_missing_rubric_warn"))
     REQ = I.get("requisiti") or {}
+    ha_pattern_strumenti = bool(REQ.get("pattern_strumenti_compito") and re.search(REQ["pattern_strumenti_compito"], compito or "", re.I))
+    solo_verifica_testo = (controllo == "script" and macro == "testi" and not ha_pattern_strumenti and bool(con_input))
     req = {"strumenti": categoria in (REQ.get("categorie_con_strumenti") or [])
-           or (controllo == "script")
-           or bool(REQ.get("pattern_strumenti_compito") and re.search(REQ["pattern_strumenti_compito"], compito or "", re.I)),
+           or (controllo == "script" and not solo_verifica_testo)
+           or ha_pattern_strumenti,
            "visione": categoria in (REQ.get("categorie_con_visione") or []), "token": ctx_tok}
     st = statistiche(R, cfg)
     gate = st["gate"]
@@ -1577,11 +1595,16 @@ def precontrollo_verifica(comando, cwd, timeout):
     return "ko", dett
 
 
-def esegui_verifica(comando, cwd, timeout):
+def esegui_verifica(comando, cwd, timeout, risposta_path=None):
+    import os
     import subprocess
+    env = None
+    if risposta_path:
+        env = dict(os.environ)
+        env["REGISTA_RISPOSTA"] = str(risposta_path)
     try:
         r = subprocess.run(comando, shell=True, cwd=cwd, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+                           encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL, env=env)
         uscita = ((r.stdout or "") + (r.stderr or "")).strip()
         return r.returncode == 0, "exit %d%s" % (r.returncode, (": " + uscita[-300:]) if uscita else "")
     except subprocess.TimeoutExpired:

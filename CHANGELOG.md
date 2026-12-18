@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Direct `qwen-locale` logging**: direct prompt runs log an entry in `registro.jsonl` (`fornitore: "locale-qwen"`, `diretta: true`, `--categoria`/`--category` defaulting to `"diretta"`), excluded from P7/window-30 but included in `regista bilancio`.
+- **Exam category coherence guard**: tasks or `--input` filenames matching `instradamento.requisiti.pattern_esami` automatically override non-`esami` categories to `esami` (`ruolo="esame"`) with a warning and `categoria_dichiarata` recorded; `--categoria-fissa`/`--fixed-category` disables the override.
+- **`REGISTA_RISPOSTA` for `--verify` on text tasks**: text-macro tasks with `--input` and `--verify` (and no tool-requiring task pattern) no longer require tools (allowing `qwen-locale`), passing the response file path via `REGISTA_RISPOSTA`.
+
 ### Fixed
 - **Broken `--verify` pre-check & suspect cascade guard**: runs `--verify` once before delegating; shell syntax errors or exit `126`/`127` abort without launching any worker (`controllo-rotto`, exit code `5`), while an already-passing check prints a warning and continues. During cascades, identical normalized verification failures (ignoring numbers, durations, hex addresses, and temp paths) across different arms stop the cascade with `esito_qualita = "controllo-sospetto"` (exit code `5`). Both `controllo-rotto` and `controllo-sospetto` (plus earlier `ko` attempts of the same suspect delegation) are excluded from P7 Beta learning and implicit acceptance.
 - **Parallel quota bursts**: before every worker launch (initial attempt, handovers, cascades, retries, and criteria verifiers), `quote.json` is re-read from disk under `quote.lock` (no network calls) so exhaustion written by parallel processes immediately triggers re-routing (or exits without launching on forced runs). Extended default quota pattern with `quota reached`, `third-party usage limit`, and `individual quota`.
