@@ -1710,36 +1710,69 @@ def statistiche(R, cfg, voci=None):
     Q = I.get("qualita") or {}
     ore_impl = Q.get("accettazione_implicita_ore", 24)
     peso_impl = Q.get("accettazione_implicita_peso", 0.5)
-    eventi = []  # (indice, braccio, macro, d, valore)
-    con_esito = set()
+    peso_banale = float(Q["peso_controllo_banale"]) if _num(Q.get("peso_controllo_banale")) else 0.35
+    peso_giudice = float(Q["peso_giudice"]) if _num(Q.get("peso_giudice")) else 0.8
+    eventi = []  # (indice, braccio, macro, d, delta_pos, delta_neg)
+    con_esito = {}
     for i, v in enumerate(deleghe):
         if v.get("ruolo") == "verificatore" or not v.get("_braccio"):
             continue
         vid = v.get("id")
         eq = v.get("esito_qualita")
         reg = esiti_reg.get(vid)
+        dp = dn = None
         if reg is not None and ultimo_ok.get(vid) == i:
             val = _qual_valore(reg.get("esito_regista"))
+            if val is not None:
+                dp = 1.0 if val > 0 else 0.0
+                dn = 0.0 if val > 0 else 1.0
+                con_esito[vid] = 1.0
         elif eq in _esiti_ctrl_non_valido or v.get("esito") == "controllo-rotto" or vid in ids_ctrl_non_valido:
             # Esiti di controllo rotto/sospetto non devono mai pesare su alpha/beta (ne' accettazione implicita)
             continue
         else:
-            val = _qual_valore(eq)
-        if val is not None:
-            con_esito.add(vid)
-        elif v.get("esito") == "ok" and ultimo_ok.get(vid) == i:
-            q = R.da_iso(v.get("quando"))
-            if q and (adesso - q).total_seconds() > ore_impl * 3600:
-                val = peso_impl
-        if val is not None and v.get("difficolta"):
-            eventi.append((i, v["_braccio"], v["_macro"], v["difficolta"], val))
+            voto_q = v.get("voto_qualita")
+            banale = bool(v.get("controllo_banale"))
+            if _num(voto_q) and 0.0 <= float(voto_q) <= 1.0:
+                voto_f = float(voto_q)
+                if eq == "ok" and not banale and str(v.get("qualita_fonte") or "").startswith("verifica"):
+                    v_eff = (1.0 + peso_giudice * voto_f) / (1.0 + peso_giudice)
+                    u_eff = 1.0
+                else:
+                    v_eff = voto_f
+                    u_eff = (
+                        float(v["peso_qualita"])
+                        if (_num(v.get("peso_qualita")) and 0.0 < float(v["peso_qualita"]) <= 1.0)
+                        else peso_giudice
+                    )
+                dp = u_eff * v_eff
+                dn = u_eff * (1.0 - v_eff)
+                con_esito[vid] = max(con_esito.get(vid, 0.0), 1.0)
+            else:
+                val = _qual_valore(eq)
+                if val is not None:
+                    if val > 0:
+                        u_eff = (
+                            float(v["peso_qualita"])
+                            if (_num(v.get("peso_qualita")) and 0.0 < float(v["peso_qualita"]) <= 1.0)
+                            else (peso_banale if banale else 1.0)
+                        )
+                        dp, dn = u_eff, 0.0
+                        con_esito[vid] = max(con_esito.get(vid, 0.0), peso_banale if banale else 1.0)
+                    else:
+                        dp, dn = 0.0, 1.0
+                        con_esito[vid] = max(con_esito.get(vid, 0.0), 1.0)
+                elif v.get("esito") == "ok" and ultimo_ok.get(vid) == i:
+                    q = R.da_iso(v.get("quando"))
+                    if q and (adesso - q).total_seconds() > ore_impl * 3600:
+                        dp, dn = float(peso_impl), 0.0
+        if dp is not None and v.get("difficolta"):
+            eventi.append((i, v["_braccio"], v["_macro"], v["difficolta"], dp, dn))
     dec = Q.get("decadimento", 1.0)
-    for i, k, m, d, val in reversed(eventi):
+    for i, k, m, d, dp, dn in reversed(eventi):
         g = qual.setdefault((k, m, d), {"pos": 0.0, "neg": 0.0, "n": 0, "peso": 1.0})
-        if val > 0:
-            g["pos"] += val * g["peso"]
-        else:
-            g["neg"] += -val * g["peso"]
+        g["pos"] += dp * g["peso"]
+        g["neg"] += dn * g["peso"]
         g["n"] += 1
         g["peso"] *= dec
     if pref_stats := _carica_preferenze(R, cfg, (I.get("preferenze") or {}).get("braccio_riferimento") or "gemini-neon:high"):
@@ -1756,8 +1789,9 @@ def statistiche(R, cfg, voci=None):
         (x for x in ultimo_ok if x not in ids_ctrl_non_valido or x in esiti_reg),
         key=lambda x: ultimo_ok[x],
     )[-n_fin:]
-    n_con = sum(1 for x in ids_ok if x in con_esito)
-    pct = round(100.0 * n_con / len(ids_ok), 1) if ids_ok else 0.0
+    n_con_raw = sum(con_esito.get(x, 0.0) for x in ids_ok)
+    n_con = int(round(n_con_raw)) if abs(n_con_raw - round(n_con_raw)) < 1e-9 else round(n_con_raw, 2)
+    pct = round(100.0 * n_con_raw / len(ids_ok), 1) if ids_ok else 0.0
     gate = {"con_esito": n_con, "totale": len(ids_ok), "percento": pct,
             "attivo": bool(ids_ok) and len(ids_ok) >= n_fin and pct >= A.get("soglia_esiti_percento", 80)}
     # interruttore: N errori tecnici in M minuti -> pausa
@@ -2409,28 +2443,119 @@ def _testo_file_modificati(cwd, righe, limite):
     return "\n\n".join(pezzi)[:limite]
 
 
-def verifica_criteri(R, cfg, criteri, risposta, file_mod, cwd, famiglia_operaio, stato, log_path, categoria):
-    """P11: un verificatore di famiglia diversa giudica il lavoro sui criteri scritti.
-    Ritorna (esito ok|ko|None, motivo, chiave del verificatore)."""
+DEFAULT_PATTERN_CONTROLLO_BANALE = r"^\s*(test\s+-[efds]|ls\b|true\b|regista\s+(controlla|check)\s+(esiste|exists))"
+_RE_RUNNER_NOTI = re.compile(
+    r"\b(pytest|py\.test|unittest|npm\s+test|pnpm\s+test|yarn\s+test|cargo\s+test|go\s+test|vitest|jest|mocha)\b",
+    re.I,
+)
+_RE_INDICATORI_TEST = re.compile(r"\b(passed|failed|tests?|assertions?|assert)\b", re.I)
+
+
+def controllo_e_banale(comando, dettaglio, cfg=None):
+    """Classifica un --verifica passato (exit 0) come banale o ricco con regole deterministiche."""
+    if _RE_RUNNER_NOTI.search(comando or ""):
+        return False
+    Q = _I(cfg or {}).get("qualita") or {}
+    pat = Q.get("pattern_controllo_banale") or DEFAULT_PATTERN_CONTROLLO_BANALE
+    if pat and re.search(pat, comando or "", re.I):
+        return True
+    s = str(dettaglio or "")
+    if s.startswith("exit 0: "):
+        uscita = s[len("exit 0: "):]
+    elif s == "exit 0":
+        uscita = ""
+    else:
+        uscita = s
+    if _RE_INDICATORI_TEST.search(uscita):
+        return False
+    max_car = int(Q["output_banale_max_caratteri"]) if _num(Q.get("output_banale_max_caratteri")) else 16
+    return len(uscita.strip()) <= max_car
+
+
+def campiona_giudice(ident, prob, seme=None):
+    """Campionamento deterministico 1 su N basato su ident e seme opzionale."""
+    import random
+    if not _num(prob) or float(prob) <= 0.0:
+        return False
+    if float(prob) >= 1.0:
+        return True
+    chiave = str(ident) if seme is None else ("%s:%s" % (seme, ident))
+    return random.Random(chiave).random() < float(prob)
+
+
+def giudizi_campione_oggi(R, cfg):
+    """Conta quante chiamate al giudice campionario sono gia' state registrate oggi."""
+    oggi = R.ora().strftime("%Y-%m-%d")
+    return sum(
+        1 for v in _registro(R, cfg)
+        if isinstance(v, dict) and not v.get("prova")
+        and v.get("giudizio_campione") == "giudicato"
+        and str(v.get("quando") or "")[:10] == oggi
+    )
+
+
+def parsa_voto_giudice(testo):
+    """Estrae un voto continuo in [0.0, 1.0] e una motivazione dalla risposta del giudice."""
+    if not testo:
+        return None, ""
+    for riga in reversed(str(testo).splitlines()):
+        r = riga.strip()
+        if not r:
+            continue
+        m = re.match(
+            r"^(?:VOTO|SCORE)\s*[:=]\s*([01](?:[.,]\d+)?)(?:\s*/\s*1(?:[.,]0+)?)?(?:\s*[-–:]\s*(.*))?$",
+            r,
+            re.I,
+        ) or re.match(
+            r"^([01](?:[.,]\d+)?)(?:\s*/\s*1(?:[.,]0+)?)?(?:\s*[-–:]\s*(.*))?$",
+            r,
+        )
+        if not m:
+            continue
+        try:
+            val = float(m.group(1).replace(",", "."))
+        except ValueError:
+            continue
+        if 0.0 <= val <= 1.0:
+            motivo = (m.group(2) or "").strip()[:200]
+            return round(val, 3), motivo
+    return None, ""
+
+
+def verifica_criteri(R, cfg, criteri, risposta, file_mod, cwd, famiglia_operaio, stato, log_path, categoria,
+                     compito="", difficolta=None, voto_continuo=None):
+    """P11: un verificatore di famiglia diversa giudica il lavoro sui criteri scritti o sul compito.
+    Ritorna (esito ok|ko|None, motivo, chiave del verificatore, voto 0..1|None)."""
     V = _I(cfg).get("verificatore") or {}
     if categoria not in (V.get("categorie") or []):
-        return None, t("estensioni.verifier_cat_excluded", cat=categoria), None
+        return None, t("estensioni.verifier_cat_excluded", cat=categoria), None, None
     lang_op = I18N.lingua_operai(cfg)
     lim = V.get("max_caratteri", 40000)
     materiale = t("worker.verifier_response_hdr", _lang=lang_op) + (risposta or "")[-lim // 2:]
     extra = _testo_file_modificati(cwd, file_mod or [], lim // 2)
     if extra:
         materiale += t("worker.verifier_files_hdr", _lang=lang_op) + extra
-    prompt = t(
-        "worker.verifier_prompt",
-        _lang=lang_op,
-        criteria=R.incapsula_dati(criteri.strip(), t("worker.verifier_criteria_label", _lang=lang_op), lang=lang_op),
-        work=R.incapsula_dati(materiale, t("worker.verifier_work_label", _lang=lang_op), lang=lang_op),
-    )
+    usa_voto = bool(V.get("voto_continuo", True)) if voto_continuo is None else bool(voto_continuo)
+    if criteri is not None and criteri.strip():
+        target_txt = criteri.strip()
+        target_lbl = t("worker.verifier_criteria_label", _lang=lang_op)
+    else:
+        target_txt = (compito or "").strip()
+        target_lbl = t("worker.verifier_task_label", _lang=lang_op)
+    if not target_txt:
+        return None, t("estensioni.verifier_none"), None, None
+    work_enc = R.incapsula_dati(materiale, t("worker.verifier_work_label", _lang=lang_op), lang=lang_op)
+    crit_enc = R.incapsula_dati(target_txt, target_lbl, lang=lang_op)
+    if usa_voto:
+        prompt = t("worker.verifier_score_prompt", _lang=lang_op, target_name=target_lbl, criteria=crit_enc, work=work_enc)
+    else:
+        prompt = t("worker.verifier_prompt", _lang=lang_op, criteria=crit_enc, work=work_enc)
     for pid, eff in V.get("ordine") or []:
         if pid not in (cfg.get("profili") or {}).get("modelli", {}) or famiglia(cfg, pid) == famiglia_operaio:
             continue
         b = risolvi_braccio(cfg, pid, eff)
+        if difficolta == "difficile" and braccio_locale(cfg, b["fornitore"]):
+            continue
         cap = capacita(cfg, pid)
         frac = (_I(cfg).get("requisiti") or {}).get("contesto_frazione_max", 0.6)
         if _num(cap.get("contesto_k")) and len(prompt) / 3.5 > frac * cap["contesto_k"] * 1000:
@@ -2451,11 +2576,18 @@ def verifica_criteri(R, cfg, criteri, risposta, file_mod, cwd, famiglia_operaio,
                          "compito": "verifica sui criteri"})
         if esito != "ok":
             continue
-        trovati = re.findall(r"^\W*(OK|KO)\b[ :\-]*(.*)$", testo or "", re.M)
-        if trovati:
-            v, motivo = trovati[-1]
-            return ("ok" if v == "OK" else "ko"), (motivo.strip()[:200] or v), b["chiave"]
-    return None, t("estensioni.verifier_none"), None
+        if usa_voto:
+            voto, motivo = parsa_voto_giudice(testo)
+            if voto is not None:
+                soglia = float(V["soglia_voto_ok"]) if _num(V.get("soglia_voto_ok")) else 0.6
+                return ("ok" if voto >= soglia else "ko"), (motivo or ("%.2f" % voto)), b["chiave"], voto
+        else:
+            trovati = re.findall(r"^\W*(OK|KO)\b[ :\-]*(.*)$", testo or "", re.M)
+            if trovati:
+                v, motivo = trovati[-1]
+                voto = 1.0 if v == "OK" else 0.0
+                return ("ok" if v == "OK" else "ko"), (motivo.strip()[:200] or v), b["chiave"], voto
+    return None, t("estensioni.verifier_none"), None, None
 
 
 # ---------------------------------------------------------------- pulizia del registro (P1)

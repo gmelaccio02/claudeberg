@@ -221,6 +221,10 @@ MESSAGGI: dict[str, dict[str, str]] = {
         "en": "WORKER OUTPUT",
         "it": "LAVORO DELL'OPERAIO",
     },
+    "worker.verifier_task_label": {
+        "en": "ORIGINAL TASK",
+        "it": "COMPITO ORIGINALE",
+    },
     "worker.verifier_prompt": {
         "en": (
             "You are a director's verifier. Check the work below ONLY against the CRITERIA. "
@@ -237,6 +241,20 @@ MESSAGGI: dict[str, dict[str, str]] = {
             "Se un criterio non si puo' giudicare dal testo, rispondi 'KO: non verificabile dal testo'. "
             "Rispondi con UNA sola riga: 'OK' se tutti i criteri sono rispettati, altrimenti 'KO: motivo breve'. "
             "Nient'altro.\n\n{criteria}\n\n{work}"
+        ),
+    },
+    "worker.verifier_score_prompt": {
+        "en": (
+            "You are a director's verifier. Rate the work below on a continuous scale from 0.0 to 1.0 (in 0.1 steps) "
+            "against the {target_name}. You do not need tools: the worker's response and modified file contents are "
+            "already pasted below; judge only from this text (a file listed under MODIFIED FILES exists). "
+            "Reply with ONE single line: 'SCORE: <0.0-1.0> - <brief reason>'. Nothing else.\n\n{criteria}\n\n{work}"
+        ),
+        "it": (
+            "Sei un verificatore del regista. Valuta il lavoro qui sotto su scala continua da 0.0 a 1.0 (a passi di 0.1) "
+            "rispetto a {target_name}. Non ti servono strumenti: la risposta dell'operaio e il contenuto dei file modificati "
+            "sono gia' incollati qui sotto; giudica solo su questo testo (un file elencato sotto FILE MODIFICATI esiste). "
+            "Rispondi con UNA sola riga: 'VOTO: <0.0-1.0> - <motivo breve>'. Nient'altro.\n\n{criteria}\n\n{work}"
         ),
     },
     "worker.local_system_base": {
@@ -910,6 +928,10 @@ MESSAGGI: dict[str, dict[str, str]] = {
     "regista.run_verifier_unavail": {
         "en": "WARNING: verifier unavailable: {reason}",
         "it": "AVVISO: verificatore non disponibile: {reason}",
+    },
+    "regista.run_sample_judge_warn": {
+        "en": "WARNING: sample judge ({arm}) scored {score:.2f} (< 0.50): {reason}",
+        "it": "AVVISO: giudice a campione ({arm}) ha assegnato {score:.2f} (< 0.50): {reason}",
     },
     "regista.run_step_check": {
         "en": " check {qual}",

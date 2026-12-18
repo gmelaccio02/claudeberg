@@ -1179,6 +1179,10 @@
       "decadimento": 0.98,
       "accettazione_implicita_ore": 24,
       "accettazione_implicita_peso": 0.5,
+      "peso_controllo_banale": 0.35,
+      "peso_giudice": 0.8,
+      "pattern_controllo_banale": "^\\s*(test\\s+-[efds]|ls\\b|true\\b|regista\\s+(controlla|check)\\s+(esiste|exists))",
+      "output_banale_max_caratteri": 16,
       "q_min": {
         "facile": 0.7,
         "media": 0.8,
@@ -1348,7 +1352,12 @@
           "low"
         ]
       ],
-      "max_caratteri": 40000
+      "max_caratteri": 40000,
+      "campione_probabilita": 0.2,
+      "voto_continuo": true,
+      "soglia_voto_ok": 0.6,
+      "cascata_su_campione": false,
+      "budget_campione_giorno": 10
     },
     "formato_risposta": {
       "predefinito": "RESPONSE FORMAT: final reply at most 300 words; code and long text go only in files, never pasted in chat; list modified files (one per line); no long recaps, no repeating the prompt.",
