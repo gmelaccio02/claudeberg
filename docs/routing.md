@@ -199,6 +199,21 @@ Cost is measured in **1K token-equivalents at $\lambda = 1$**.
 - **Network errors**: matching `esecuzione.pattern_rete` on non-local providers retries on the **same** provider with backoff `attese_rete_secondi` (code default `[60, 120, 240]` s) before exiting with code `3`. Globally, if `rete_giu` triggers ($\ge 3$ `rete` outcomes across $\ge 2$ providers within `10` min), execution stops immediately with exit code `3`.
 - **Deterministic fallback (`instradamento.attivo = false`)**: filters profiles with `punteggio >= soglie[d]` (`facile=3`, `media=4`, `difficile=5`), adds `penalita_quota` (`+2` if remaining $< 20\%$, `+1` if $< 40\%$), and sorts available eligible profiles by `(costo, -punteggio, pid)`, appending below-threshold reserves sorted by `(-punteggio, costo, pid)`.
 
+### 3.9 Offline Router Evaluation (`regista report` / `bilancio`)
+
+Implemented in `calcola_confronto_router()` (`scripts/estensioni.py`) and exported via `esporta_bilancio()` (`scripts/regista.py`). Runs entirely offline at zero token cost from `registro.jsonl` (and optional `preferenze.jsonl` when present).
+
+1. **Observed quota cost** per routed delegation $i$ (grouping all worker attempts, cascade jumps, and attached `verificatore` calls by `id`; excluding `prova: true`, `diretta: true`, `controllo-rotto`, `config`-only, pre-router records, orphan verifiers, and—when `misura.escludi_forzati` is `true`—forced `--model` runs, each reported in an explicit exclusion count):
+   $$C_{\text{obs}}(i) = \sum_{k \in \text{attempts}(i)} \lambda_{g(k)} \cdot \text{peso}_{b(k)} \cdot T_{\text{eq},k}, \qquad C_{\text{obs,base}}(i) = \sum_{k \in \text{attempts}(i)} \text{base\_lambda}_{g(k)} \cdot \text{peso}_{b(k)} \cdot T_{\text{eq},k}$$
+   Comparing $C_{\text{obs}}$ alongside $C_{\text{obs,base}}$ separates routing quality from transient quota scarcity fluctuations.
+2. **Counterfactual baselines**:
+   - **Strong baseline** (`misura.baseline_forte`, default `"gemini-neon:high"`, overridable per invocation via `--baseline ARM`): uses real tokens and outcome when delegation $i$ ran on the strong arm, otherwise rescales observed tokens via the ratio of `_stima()` token medians between the strong arm and the executed arm in the same macro-category and estimates quality from the current Beta posterior (plus `preferenze.jsonl` when available).
+   - **Cheapest eligible baseline**: selects the lowest quota-cost arm passing the delegation's offline hard filters (tools, vision, context cap) with $q \ge q_{\min} - \text{tolleranza\_q}$ (cascade tolerance) and estimates its cost and quality with the same method.
+3. **Savings, PGR, and APGR-Q curve**:
+   $$\text{Savings vs. strong} = 1 - \frac{\sum_i C_{\text{obs}}(i)}{\sum_i \hat{C}_{\text{forte}}(i)}, \qquad \text{PGR} = \frac{Q_{\text{router}} - Q_{\text{econ}}}{Q_{\text{forte}} - Q_{\text{econ}}}$$
+   When $Q_{\text{forte}} - Q_{\text{econ}} < 0.02$, PGR is reported as `N/A (insufficient quality gap)`. Sweeping a virtual quality threshold $\tau$ across 10 grid points from `0.60` to `0.96` simulates offline arm selection on the same $N$ delegations, producing $(c(\tau), \text{PGR}(\tau))$ where $c = \hat{C}/\hat{C}_{\text{forte}} \in [0, 1]$. Integrating with the trapezoidal rule over `misura.apgr_fascia_costo` (default `[0.2, 0.8]`, normalized by band width) yields **APGR-Q** $\in [0, 1]$.
+4. **Transparency and CLI flags**: the report prints a 3-row summary table, PGR/APGR-Q, a 5-point curve excerpt, exclusion counts, a low-sample warning below `misura.campioni_min_confronto` (`10`), and a methodology note stating direct vs. counterfactual counts (and that counterfactual quality shares the router's Beta model until empirical benchmark/preference data accumulate). Use `--no-compare` (`--senza-confronto`) to omit the section, `--baseline ARM` to override the strong baseline, and `--json` / `--export md|csv` for structured output.
+
 ---
 
 ## 4. Configuration Reference
@@ -252,6 +267,11 @@ All defaults below come from `config.example.json` (code fallbacks noted in pare
 | `esecuzione.cache_quote_secondi` | `120` | Quota cache TTL in seconds |
 | `esecuzione.riprova_quota_senza_orario_minuti` | `60` | Base backoff (minutes) when reset timestamp is missing |
 | `esecuzione.max_caratteri_lavoro_parziale` | `20000` | Max partial-output characters passed on handover |
+| `misura.confronto_attivo` | `true` | Enable router vs. baseline comparison in `regista report` / `bilancio` |
+| `misura.baseline_forte` | `"gemini-neon:high"` | Strong reference arm for counterfactual cost/quality comparison |
+| `misura.apgr_fascia_costo` | `[0.2, 0.8]` | Normalized quota-cost interval for APGR-Q trapezoidal integration |
+| `misura.escludi_forzati` | `true` | Exclude forced `--model` delegations from router comparison metrics |
+| `misura.campioni_min_confronto` | `10` | Minimum routed delegations before suppressing low-significance warning |
 
 ---
 

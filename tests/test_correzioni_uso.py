@@ -560,3 +560,27 @@ def test_a4_ping_quote_claude_senza_typeerror_thread_closure(isolated_env, monke
     monkeypatch.setattr(R.subprocess, "run", fake_run)
     esiti_upd = R.ping_quote_claude(cfg, forza=True)
     assert esiti_upd["claude-principale"] == R.t("regista.ping_updated")
+
+
+def test_out_con_verifica_resta_nel_file_richiesto(tmp_path):
+    """La risposta scritta prima del controllo non deve far deviare --out verso risultati/."""
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    out_path = tmp_path / "risposta.md"
+    cfg = _multi_provider_config(tmp_path, [
+        {"provider": "prov-1", "pid": "arm-1", "model": "m1", "score": 5, "famiglia": "fam-a",
+         "base_lambda": 0.2, "tok_k": 5, "velocita": 120,
+         "env": {"FAKE_AGENT_MODE": "ok", "FAKE_AGENT_LOG": str(tmp_path / "calls.jsonl")}},
+    ], salti_max=0)
+    cfg_path = write_config(tmp_path / "config.json", cfg)
+    env = {"HOME": str(fake_home), "REGISTA_CONFIG": str(cfg_path), "REGISTA_LANG": "it"}
+    res = _run_regista([
+        "run", "implementa funzione", "--category", "codice", "--rubric", "0,0,0",
+        "--cwd", str(work_dir), "--verify", "%s -c pass" % sys.executable,
+        "--out", str(out_path), "--name", "out-fisso",
+    ], env_overrides=env)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert out_path.exists() and out_path.read_text(encoding="utf-8").strip()
+    assert "risultato: %s" % out_path in res.stdout
