@@ -164,7 +164,8 @@ def test_a1_precontrollo_rotto_senza_delegare(tmp_path):
 
     reg_path = tmp_path / "data" / "registro.jsonl"
     voci = [json.loads(r) for r in reg_path.read_text(encoding="utf-8").splitlines() if r.strip()]
-    assert [v["esito"] for v in voci] == ["controllo-rotto", "controllo-rotto"]
+    attese = 2 if os.name != "nt" else 1  # su Windows il caso (a) e' saltato
+    assert [v["esito"] for v in voci] == ["controllo-rotto"] * attese
     assert all(v["fornitore"] is None for v in voci)
 
 
