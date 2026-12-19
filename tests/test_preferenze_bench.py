@@ -24,8 +24,10 @@ def _base_cfg(tmp_path: Path) -> dict:
     return cfg
 
 
-def test_pianifica_reads_q_braccio_with_fallback_to_q(tmp_path):
+def test_pianifica_reads_q_braccio_with_fallback_to_q(tmp_path, monkeypatch):
     cfg = _base_cfg(tmp_path)
+    # CI runners have no provider CLIs (agy, codex): pretend they are installed
+    monkeypatch.setattr(R.PLAT, "trova_comando", lambda exe: "/usr/bin/" + exe)
     cfg["instradamento"]["capacita"]["gemini-hydrogen"]["q"] = {"codice": 0.70}
     cfg["instradamento"]["capacita"]["gemini-hydrogen"]["q_braccio"] = {
         "low": {"codice": 0.91},
