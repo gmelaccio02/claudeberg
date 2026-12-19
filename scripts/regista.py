@@ -38,6 +38,7 @@ import inspect
 import io
 import json
 import os
+import random
 import re
 import secrets
 import shlex
@@ -1705,6 +1706,478 @@ def riassunto(testo, n=10):
     return "\n".join(righe[: n + 1])
 
 
+_RE_SOLO_TESTO = re.compile(
+    r"\b(?:text\s+only|only|solo\s+il\s+testo|reply\s+with|do\s+not\s+create\s+files)\b",
+    re.I,
+)
+_RE_RIASSUNTO_FINE = re.compile(r"^[ \t]*[#* \t]*RIASSUNTO\b", re.M | re.I)
+_RE_PREAMBOLO = re.compile(
+    r"^[ \t]*(?:here\s+(?:is|are)|here's|ecco|di\s+seguito)\b[^\n]*:[ \t]*\r?\n[ \t]*\r?\n",
+    re.I,
+)
+_RE_VIETA_TAGLIO = re.compile(r"\b(?:no\s+trimming|non\s+tagliare)\b", re.I)
+
+
+def _e_fornitore_qwen(cfg, nome, modello_id=None):
+    nomi_qwen = ("locale-qwen", "qwen-locale")
+    if nome in nomi_qwen or modello_id in nomi_qwen:
+        return True
+    f = (cfg.get("fornitori") or {}).get(nome) or {}
+    return (f.get("quota") or {}).get("metodo") == "locale" and "qwen" in str(nome or "").lower()
+
+
+def _testo_compito_puro(compito):
+    return re.split(r"\n\n--- FILE |<<<DATI-[0-9a-f]+>>>", compito or "", maxsplit=1)[0]
+
+
+def _chiede_solo_testo(compito):
+    return bool(_RE_SOLO_TESTO.search(_testo_compito_puro(compito)))
+
+
+def _sbusta_fence_unico(testo):
+    s = testo.strip()
+    righe = s.splitlines()
+    if len(righe) < 2:
+        return testo
+    if not re.match(r"^[ \t]*```[^\n`]*$", righe[0]) or not re.match(r"^[ \t]*```[ \t]*$", righe[-1]):
+        return testo
+    depth = 0
+    for r in righe[1:-1]:
+        if re.match(r"^[ \t]*```[ \t]*$", r):
+            if depth == 0:
+                return testo
+            depth -= 1
+        elif re.match(r"^[ \t]*```[^\s`]+", r):
+            depth += 1
+    if depth != 0:
+        return testo
+    return "\n".join(righe[1:-1])
+
+
+def pulisci_risposta_qwen(testo: str) -> str:
+    """Pulisce le risposte di Qwen locale per compiti di solo testo:
+    rimuove RIASSUNTO finale, sbusta un singolo blocco fenced, toglie preamboli
+    ('Here is ...:', 'Ecco ...:') seguiti da riga vuota, e rimuove spazi finali.
+    Se la pulizia svuota il testo, restituisce l'originale."""
+    if not isinstance(testo, str) or not testo:
+        return testo
+    s = _sbusta_fence_unico(testo)
+    m_rias = _RE_RIASSUNTO_FINE.search(s)
+    if m_rias:
+        s = s[:m_rias.start()]
+    s_lead = s.lstrip("\r\n")
+    m_pre = _RE_PREAMBOLO.match(s_lead)
+    if m_pre:
+        s = s_lead[m_pre.end():]
+    s2 = _sbusta_fence_unico(s)
+    if s2 != s:
+        s = s2
+        m_rias2 = _RE_RIASSUNTO_FINE.search(s)
+        if m_rias2:
+            s = s[:m_rias2.start()]
+        s_lead2 = s.lstrip("\r\n")
+        m_pre2 = _RE_PREAMBOLO.match(s_lead2)
+        if m_pre2:
+            s = s_lead2[m_pre2.end():]
+    s = s.rstrip()
+    if not s.strip():
+        return testo
+    return s
+
+
+def _stima_token_parole(testo: str) -> int:
+    return int(round(len((testo or "").split()) * 1.4))
+
+
+def _taglia_testo_testa_coda(testo: str, max_parole: int) -> tuple[str, int, int]:
+    spans = [m.span() for m in re.finditer(r"\S+", testo)]
+    n = len(spans)
+    if n <= max_parole or max_parole <= 0:
+        return testo, n, 0
+    utili = max(2, max_parole - 7)
+    if utili >= n:
+        return testo, n, 0
+    testa_n = max(1, utili // 2)
+    coda_n = max(1, utili - testa_n)
+    if testa_n + coda_n >= n:
+        return testo, n, 0
+    omesse = n - testa_n - coda_n
+    testa = testo[:spans[testa_n - 1][1]].rstrip()
+    coda = testo[spans[n - coda_n][0]:].lstrip()
+    marcatore = "[... %d words omitted by regista ...]" % omesse
+    nuovo = "%s\n%s\n%s\n" % (testa, marcatore, coda)
+    return nuovo, testa_n + coda_n + 7, omesse
+
+
+def taglia_input(paths: list[str], limite_token: int) -> tuple[list[str], dict]:
+    """Costruisce copie tagliate in una cartella temporanea se i file superano limite_token
+    (stima: parole * 1.4). Il primo file (documento principale) viene tagliato per ultimo e meno."""
+    paths = list(paths or [])
+    if not paths:
+        return [], {
+            "tagliato": False, "token_prima": 0, "token_dopo": 0,
+            "file_tagliati": [], "temp_dir": None, "per_file": [],
+        }
+    testi, parole = [], []
+    for p in paths:
+        with open(espandi(p), encoding="utf-8", errors="replace") as fh:
+            txt = fh.read()
+        testi.append(txt)
+        parole.append(len(txt.split()))
+    tot_parole_prima = sum(parole)
+    tok_prima = int(round(tot_parole_prima * 1.4))
+    max_parole_tot = max(1, int(limite_token / 1.4))
+
+    if tok_prima <= limite_token or tot_parole_prima <= max_parole_tot:
+        return list(paths), {
+            "tagliato": False,
+            "token_prima": tok_prima,
+            "token_dopo": tok_prima,
+            "file_tagliati": [],
+            "temp_dir": None,
+            "per_file": [
+                {"originale": p, "usato": p, "tagliato": False,
+                 "parole_prima": n, "parole_dopo": n, "parole_omesse": 0}
+                for p, n in zip(paths, parole, strict=False)
+            ],
+        }
+
+    k = len(paths)
+    if k == 1:
+        quote = [max_parole_tot]
+    else:
+        n0 = parole[0]
+        sec = parole[1:]
+        n_sec = sum(sec)
+        min_per_sec = 20
+        min_sec_tot = sum(min(n, min_per_sec) for n in sec)
+        if n_sec == 0:
+            quote = [max_parole_tot] + [0] * (k - 1)
+        elif n0 <= max_parole_tot - min_sec_tot:
+            budget_sec = max_parole_tot - n0
+            quote_sec = [min(n, max(min(n, min_per_sec), int(budget_sec * n / n_sec))) for n in sec]
+            while sum(quote_sec) > budget_sec:
+                idx_max = max(range(len(quote_sec)), key=lambda i: quote_sec[i] - min(sec[i], 10))
+                if quote_sec[idx_max] <= min(sec[idx_max], 10):
+                    break
+                quote_sec[idx_max] -= 1
+            quote = [n0] + quote_sec
+        else:
+            r0 = min(1.0, max_parole_tot / float(n0 + 0.25 * n_sec))
+            r_sec = 0.25 * r0
+            quote_sec = [min(n, max(min(n, 10), int(r_sec * n))) for n in sec]
+            q0 = min(n0, max(10, max_parole_tot - sum(quote_sec)))
+            while q0 + sum(quote_sec) > max_parole_tot:
+                if sum(quote_sec) > len(sec) * 2:
+                    idx_max = max(range(len(quote_sec)), key=lambda i: quote_sec[i])
+                    quote_sec[idx_max] = max(0, quote_sec[idx_max] - 1)
+                elif q0 > 10:
+                    q0 -= 1
+                else:
+                    break
+            quote = [q0] + quote_sec
+
+    temp_dir = tempfile.mkdtemp(prefix="regista-trim-")
+    nuovi_percorsi, file_tagliati, per_file = [], [], []
+    nomi_usati = set()
+    tot_parole_dopo = 0
+    for idx, (p, txt, n_prima, q_target) in enumerate(zip(paths, testi, parole, quote, strict=False)):
+        if q_target < n_prima:
+            txt_t, n_dopo, omesse = _taglia_testo_testa_coda(txt, q_target)
+            if omesse > 0:
+                base = os.path.basename(p) or ("input_%d.txt" % idx)
+                if base in nomi_usati:
+                    base = "%d_%s" % (idx, base)
+                nomi_usati.add(base)
+                dest = os.path.join(temp_dir, base)
+                scrivi_testo_atomico(dest, txt_t)
+                nuovi_percorsi.append(dest)
+                file_tagliati.append(os.path.basename(p) or base)
+                per_file.append({
+                    "originale": p, "usato": dest, "tagliato": True,
+                    "parole_prima": n_prima, "parole_dopo": n_dopo, "parole_omesse": omesse,
+                })
+                tot_parole_dopo += n_dopo
+                continue
+        nuovi_percorsi.append(p)
+        per_file.append({
+            "originale": p, "usato": p, "tagliato": False,
+            "parole_prima": n_prima, "parole_dopo": n_prima, "parole_omesse": 0,
+        })
+        tot_parole_dopo += n_prima
+
+    if not file_tagliati:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        temp_dir = None
+
+    return nuovi_percorsi, {
+        "tagliato": bool(file_tagliati),
+        "token_prima": tok_prima,
+        "token_dopo": int(round(tot_parole_dopo * 1.4)),
+        "file_tagliati": file_tagliati,
+        "temp_dir": temp_dir,
+        "per_file": per_file,
+    }
+
+
+def _componi_compito_con_inputs(compito_base, orig_paths, actual_paths, lang_op):
+    testo = compito_base
+    for orig_p, act_p in zip(orig_paths, actual_paths, strict=False):
+        with open(espandi(act_p), encoding="utf-8", errors="replace") as fh:
+            testo += "\n\n--- FILE %s ---\n%s" % (orig_p, incapsula_dati(fh.read(), lang=lang_op))
+    return testo
+
+
+def _qwen_esclusi_per_contesto(cfg, X, piano):
+    out = []
+    for c in piano.get("esclusi") or []:
+        if not _e_fornitore_qwen(cfg, c["fornitore"], c.get("pid")):
+            continue
+        cap_k = X.capacita(cfg, c["pid"]).get("contesto_k")
+        if cap_k and re.search(r"(?:contesto|context)\s+\d+K\s*>\s*\d+%", c.get("motivo") or "", re.I):
+            out.append((c, float(cap_k)))
+    return out
+
+
+def _tenta_taglio_qwen(a, cfg, X, R, stato, escludi, op, piano, compito_base, inputs_eff, cwd, lang_op):
+    """Se Qwen locale e' escluso per limite di contesto e gli input possono essere tagliati al 55%,
+    costruisce copie tagliate e ricalcola il piano. Ritorna (piano, op, compito_qwen, nota_taglio, temp_dir)."""
+    if not inputs_eff or _RE_VIETA_TAGLIO.search(compito_base or ""):
+        return piano, op, None, "", None
+    qwen_ctx = _qwen_esclusi_per_contesto(cfg, X, piano)
+    if not qwen_ctx:
+        return piano, op, None, "", None
+    cap_k = max(k for _, k in qwen_ctx)
+    cap_tok = int(cap_k * 1000)
+    target_tot = int(0.55 * cap_tok)
+
+    if piano["ordine"]:
+        op_sim = dict(op, ctx_tok=min(op["ctx_tok"], target_tot))
+        try:
+            piano_sim = X.pianifica(R, cfg, stato, a.categoria, escludi=escludi, **op_sim)
+        except ValueError:
+            return piano, op, None, "", None
+        if not piano_sim["ordine"] or not _e_fornitore_qwen(cfg, piano_sim["scelto"]["fornitore"], piano_sim["scelto"].get("pid")):
+            return piano, op, None, "", None
+
+    inputs_risolti = [espandi(p) if os.path.exists(espandi(p)) else _risolvi_input_path(p, cwd) for p in inputs_eff]
+    tok_base_parole = _stima_token_parole(compito_base)
+    tok_base_bytes = int(round(len((compito_base or "").encode("utf-8", "replace")) / 3.5))
+    limite_inp = max(100, target_tot - tok_base_parole)
+
+    trim_info = None
+    nuovi_paths = inputs_risolti
+    compito_tagliato = None
+    op_nuovo = op
+    for _ in range(3):
+        prev_dir = trim_info.get("temp_dir") if trim_info else None
+        nuovi_paths, trim_info = taglia_input(inputs_risolti, limite_inp)
+        if prev_dir and prev_dir != trim_info.get("temp_dir"):
+            shutil.rmtree(prev_dir, ignore_errors=True)
+        if not trim_info["tagliato"]:
+            break
+        compito_tagliato = _componi_compito_con_inputs(compito_base, inputs_eff, nuovi_paths, lang_op)
+        op_nuovo = _opzioni_instradamento(a, cfg, compito_tagliato, nuovi_paths)
+        if op_nuovo["ctx_tok"] <= target_tot:
+            break
+        inp_bytes_tok = max(1, op_nuovo["ctx_tok"] - tok_base_bytes)
+        disponibile_tok = max(100, target_tot - tok_base_bytes - 80 * len(inputs_risolti))
+        ratio = max(0.2, min(0.92, disponibile_tok / float(inp_bytes_tok)))
+        nuovo_lim = max(100, int(trim_info["token_dopo"] * ratio))
+        if nuovo_lim >= limite_inp:
+            nuovo_lim = max(100, int(limite_inp * 0.8))
+        limite_inp = nuovo_lim
+
+    if not trim_info or not trim_info["tagliato"] or compito_tagliato is None:
+        if trim_info and trim_info.get("temp_dir"):
+            shutil.rmtree(trim_info["temp_dir"], ignore_errors=True)
+        return piano, op, None, "", None
+
+    try:
+        piano_nuovo = X.pianifica(R, cfg, stato, a.categoria, escludi=escludi, **op_nuovo)
+    except ValueError:
+        if trim_info.get("temp_dir"):
+            shutil.rmtree(trim_info["temp_dir"], ignore_errors=True)
+        return piano, op, None, "", None
+
+    if not piano_nuovo["ordine"] or not _e_fornitore_qwen(cfg, piano_nuovo["scelto"]["fornitore"], piano_nuovo["scelto"].get("pid")):
+        if trim_info.get("temp_dir"):
+            shutil.rmtree(trim_info["temp_dir"], ignore_errors=True)
+        return piano, op, None, "", None
+
+    pct_prima = int(round(100.0 * op["ctx_tok"] / float(cap_tok)))
+    pct_dopo = int(round(100.0 * op_nuovo["ctx_tok"] / float(cap_tok)))
+    nota = "  taglio: %d%%→%d%% (file %s)" % (pct_prima, pct_dopo, ", ".join(trim_info["file_tagliati"]))
+    return piano_nuovo, op_nuovo, compito_tagliato, nota, trim_info.get("temp_dir")
+
+
+def _parsa_score_campione(testo):
+    if not testo:
+        return None, ""
+    m = re.search(r"\*{0,2}SCORE\*{0,2}\s*[:=]\s*\*{0,2}([1-5])(?:\s*/\s*5)?\b", testo, re.I)
+    score = int(m.group(1)) if m else None
+    m_err = re.search(r"\*{0,2}ERRORS?\*{0,2}\s*[:=]\s*(.*)", testo, re.I | re.S)
+    errors = m_err.group(1).strip()[:400] if m_err else ""
+    return score, errors
+
+
+def _risolvi_verificatore_spec(cfg, X, spec):
+    spec = (spec or "gemini-hydrogen:medium").strip()
+    if ":" in spec:
+        mod_spec, eff_spec = spec.split(":", 1)
+    else:
+        mod_spec, eff_spec = spec, None
+    pids = X.risolvi_forzatura(cfg, mod_spec, eff_spec)
+    if not pids:
+        raise ValueError(t("estensioni.plan_model_not_found", model=mod_spec, prov=""))
+    pid = pids[0]
+    p = cfg["profili"]["modelli"][pid]
+    eff = eff_spec or (p.get("effort") or {}).get("media") or "medium"
+    return X.risolvi_braccio(cfg, pid, eff), mod_spec, eff_spec
+
+
+def _verifica_campione_batch(a, cfg, items, ok_items, base_compito, cwd, ris_dir, batch_ident, fail_n):
+    X = _x()
+    lang_op = _lingua_operai(cfg)
+    n_step = getattr(a, "campione", None)
+    if n_step is None or a.secco:
+        return 0 if fail_n == 0 else 1
+    if n_step < 1:
+        print("Errore: --campione deve essere >= 1", file=sys.stderr)
+        return 2
+    ver_spec = getattr(a, "verificatore", None) or "gemini-hydrogen:medium"
+    soglia_media = float(getattr(a, "soglia_media", 3.0))
+    soglia_scarse = float(getattr(a, "soglia_scarse", 0.25))
+    try:
+        ver_b, ver_mod_spec, ver_eff_spec = _risolvi_verificatore_spec(cfg, X, ver_spec)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+
+    batch_abs = os.path.abspath(espandi(a.batch))
+    seed_name = os.path.basename(batch_abs)
+    rng = random.Random(seed_name)
+    if ok_items:
+        n_pick = min(len(ok_items), max(1, len(ok_items) // n_step))
+        campionati = rng.sample(ok_items, n_pick)
+    else:
+        campionati = []
+
+    sc_ver = {"modello": ver_b["modello"], "effort": ver_b["effort"], "etichetta": ver_b["etichetta"]}
+    log_path = percorso_confinato(ris_dir, batch_ident + "-campione.log")
+    voci = []
+    for it in campionati:
+        try:
+            with open(it["out_path"], encoding="utf-8", errors="replace") as fh:
+                risp_testo = fh.read()
+        except OSError:
+            risp_testo = ""
+        inp_txt, _ = _leggi_inputs_compito(it["input_risolti"], cwd, lang_op)
+        prompt_ver = (
+            "Score this answer 1-5 against the task and the inputs "
+            "(5 = fully correct and faithful, 3 = usable with fixes, 1 = unreliable). "
+            "Reply: SCORE: <n> then ERRORS: <short list>\n\n"
+            "TASK:\n" + incapsula_dati(base_compito + it["compito"], "TASK", lang=lang_op)
+            + inp_txt
+            + "\n\nANSWER:\n" + incapsula_dati(risp_testo, "ANSWER", lang=lang_op)
+        )
+        t0 = time.time()
+        esito_v, testo_v, dett_v, uso_v = esegui_su(
+            cfg, ver_b["fornitore"], sc_ver, prompt_ver, cwd, log_path, categoria="verifica"
+        )
+        durata_v = round(time.time() - t0, 1)
+        registra(cfg, {
+            "id": "%s-camp-%s" % (batch_ident, it["id"]),
+            "fornitore": ver_b["fornitore"], "livello": ver_b["etichetta"],
+            "braccio": ver_b["chiave"], "modello": ver_b["modello"], "effort": ver_b["effort_nome"],
+            "esito": esito_v, "tipo": "verifica", "ruolo": "verificatore",
+            "durata_s": durata_v, "dettaglio": (dett_v or "")[:200],
+            "uso": uso_v, "compito": "verifica campione lotto",
+        })
+        if esito_v == "ok":
+            score, errors = _parsa_score_campione(testo_v)
+        else:
+            score, errors = None, (dett_v or esito_v)[:200]
+        voci.append({
+            "id": it["id"], "out": it["out_path"], "score": score,
+            "errors": errors, "esito_verifica": esito_v,
+        })
+
+    voti = [v["score"] for v in voci if v["score"] is not None]
+    n_val = len(voti)
+    if n_val > 0:
+        media = sum(voti) / float(n_val)
+        scarse_frac = sum(1 for s in voti if s <= 2) / float(n_val)
+        superato = (media >= soglia_media) and (scarse_frac <= soglia_scarse)
+    else:
+        media = 0.0
+        scarse_frac = 1.0
+        superato = False
+    esito_lbl = "SUPERATO" if superato else "FALLITO"
+    print("CAMPIONE: n=%d, media=%.2f, scarse=%.1f%% → %s" % (n_val, media, scarse_frac * 100.0, esito_lbl))
+
+    report_path = espandi(a.batch) + ".campione.json"
+    report = {
+        "batch": espandi(a.batch),
+        "verificatore": ver_b["chiave"],
+        "campione_passo": n_step,
+        "seme": seed_name,
+        "soglia_media": soglia_media,
+        "soglia_scarse": soglia_scarse,
+        "n": n_val,
+        "media": round(media, 3),
+        "scarse": round(scarse_frac, 4),
+        "scarse_pct": round(scarse_frac * 100.0, 1),
+        "esito": esito_lbl,
+        "superato": superato,
+        "rifatto": False,
+        "voci": voci,
+    }
+    scrivi_testo_atomico(report_path, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+
+    if superato:
+        return 0 if fail_n == 0 else 1
+
+    if not getattr(a, "rifai_se_fallisce", False):
+        return 6
+
+    rifai_ok, rifai_fail = 0, 0
+    escl_rifai = [x for x in (a.escludi or "").split(",") if x and x != ver_b["fornitore"]]
+    for it in items:
+        if os.path.exists(it["out_path"]):
+            with open(it["out_path"], encoding="utf-8", errors="replace") as fh:
+                prev_txt = fh.read()
+            scrivi_testo_atomico(it["out_path"] + ".prima", prev_txt)
+        sub_a = argparse.Namespace(**vars(a))
+        safe_id = re.sub(r"[^A-Za-z0-9._-]+", "_", it["id"]).strip("._-") or "item"
+        sub_a.batch = None
+        sub_a.compito = it["prompt_testo"]
+        sub_a._compito_base = base_compito + it["compito"]
+        sub_a._input_gia_inclusi = it["input_risolti"]
+        sub_a.input = []
+        sub_a.out = it["out_path"]
+        sub_a.nome = "%s-rifai-%s" % (batch_ident, safe_id)
+        sub_a.modello = ver_mod_spec
+        sub_a.effort = ver_eff_spec
+        sub_a.fornitore = None
+        sub_a.da = None
+        sub_a.tipo = None
+        sub_a.livello = None
+        sub_a.escludi = ",".join(escl_rifai) or None
+        sub_a.no_cache = True
+        sub_a.campione = None
+        sub_a.rifai_se_fallisce = False
+        if _cmd_esegui_singolo(sub_a, cfg) == 0:
+            rifai_ok += 1
+        else:
+            rifai_fail += 1
+    report["rifatto"] = True
+    report["rifatto_ok"] = rifai_ok
+    report["rifatto_falliti"] = rifai_fail
+    scrivi_testo_atomico(report_path, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+    return 0 if rifai_fail == 0 else 1
+
+
 def _fornitori_categoria(cfg, categoria, difficolta, escludi=()):
     prof = cfg.get("profili") or {}
     return {
@@ -2198,23 +2671,27 @@ def _esegui_batch(a, cfg):
         sub_a = argparse.Namespace(**vars(a))
         sub_a.batch = None
         sub_a.compito = it["prompt_testo"]
-        sub_a.input = it["input_risolti"]
+        sub_a._compito_base = base_compito + it["compito"]
         sub_a.out = it["out_path"]
         sub_a.nome = "%s-%s" % (batch_ident, re.sub(r"[^A-Za-z0-9._-]+", "_", it["id"]).strip("._-") or "item")
         # Evita doppia lettura input in cmd_esegui: passiamo input_risolti solo per hash cache via _input_gia_inclusi
         sub_a._input_gia_inclusi = it["input_risolti"]
         sub_a.input = []
+        sub_a.campione = None
+        sub_a.rifai_se_fallisce = False
         return _cmd_esegui_singolo(sub_a, cfg)
 
     if not nuovo:
         ok_n, fail_n = 0, 0
+        ok_items = []
         for it in items:
             if _run_singolo(it) == 0:
                 ok_n += 1
+                ok_items.append(it)
             else:
                 fail_n += 1
         print(t("regista.run_batch_summary", ok=ok_n, total=len(items), cache=0, batched=0, single=ok_n, failed=fail_n))
-        return 0 if fail_n == 0 else 1
+        return _verifica_campione_batch(a, cfg, items, ok_items, base_compito, cwd, ris_dir, batch_ident, fail_n)
 
     stato = aggiorna_quote(cfg)
     try:
@@ -2224,6 +2701,19 @@ def _esegui_batch(a, cfg):
         print(str(e), file=sys.stderr)
         return 2
     if not piano["ordine"]:
+        if (items[0]["input_risolti"]
+                and not _RE_VIETA_TAGLIO.search(base_compito + items[0]["compito"])
+                and _qwen_esclusi_per_contesto(cfg, X, piano)):
+            ok_n, fail_n = 0, 0
+            ok_items = []
+            for it in items:
+                if _run_singolo(it) == 0:
+                    ok_n += 1
+                    ok_items.append(it)
+                else:
+                    fail_n += 1
+            print(t("regista.run_batch_summary", ok=ok_n, total=len(items), cache=0, batched=0, single=ok_n, failed=fail_n))
+            return _verifica_campione_batch(a, cfg, items, ok_items, base_compito, cwd, ris_dir, batch_ident, fail_n)
         motivi = sorted({c["motivo"] for c in piano["esclusi"]})
         print(t("regista.run_esito_no_model", reasons="; ".join(motivi)[:300] or t("regista.run_no_arm_for_cat")))
         return 1
@@ -2241,6 +2731,7 @@ def _esegui_batch(a, cfg):
     ac = X.accorpamento_cfg(cfg)
 
     cache_n, batched_n, single_n, fail_n = 0, 0, 0, 0
+    ok_items = []
     rimanenti = []
     for it in items:
         usa_c = X.cache_ammessa(
@@ -2269,6 +2760,7 @@ def _esegui_batch(a, cfg):
                     "cache_hit": True, "cache_chiave": k_c,
                 })
                 cache_n += 1
+                ok_items.append(it)
                 continue
         rimanenti.append(it)
 
@@ -2288,6 +2780,7 @@ def _esegui_batch(a, cfg):
         lotti, singoli = [], rimanenti
 
     log_path = percorso_confinato(ris_dir, batch_ident + ".log")
+    e_qwen_lotto = _e_fornitore_qwen(cfg, nome, sc.get("pid"))
     for idx_l, lotto in enumerate(lotti, start=1):
         nonce, batch_prompt = X.costruisci_prompt_lotto(R, lotto, lang_op=lang_op)
         full_prompt = istruzioni + "\n\n" + task_hdr + "\n" + batch_prompt
@@ -2300,9 +2793,15 @@ def _esegui_batch(a, cfg):
         durata = round(time.time() - t0, 1)
         if esito == "ok":
             trovati, mancanti = X.separa_risposte_lotto(testo, nonce, [it["id"] for it in lotto])
+            lotto_pulita = False
             for it in lotto:
                 if it["id"] in trovati:
                     risp = trovati[it["id"]]
+                    if e_qwen_lotto and _chiede_solo_testo(base_compito + it["compito"]):
+                        risp_p = pulisci_risposta_qwen(risp)
+                        if risp_p != risp:
+                            risp = risp_p
+                            lotto_pulita = True
                     scrivi_testo_atomico(it["out_path"], risp)
                     if it.get("_usa_cache") and it.get("_cache_key"):
                         X.cache_salva(
@@ -2313,7 +2812,8 @@ def _esegui_batch(a, cfg):
                             esito_qualita=None, qualita_fonte=None, risposta=risp,
                         )
                     batched_n += 1
-            registra(cfg, {
+                    ok_items.append(it)
+            voce_lotto = {
                 "id": "%s-L%d" % (batch_ident, idx_l),
                 "fornitore": nome, "livello": sc["etichetta"], "esito": "ok",
                 "tipo": a.categoria or "predefinita", "categoria": a.categoria,
@@ -2323,7 +2823,10 @@ def _esegui_batch(a, cfg):
                 "compito": "batch(%d)" % len(lotto), "uso": uso,
                 "controllo": piano["controllo"], "cascata": 0, "tentativo": 1,
                 "forzato": piano["forzato"], "batch_dimensione": len(lotto),
-            })
+            }
+            if lotto_pulita:
+                voce_lotto["pulita"] = True
+            registra(cfg, voce_lotto)
             if mancanti:
                 if ac["riprova_singoli_su_errore"]:
                     print(t("regista.run_batch_fallback_single", n=len(mancanti)), file=sys.stderr, flush=True)
@@ -2331,6 +2834,7 @@ def _esegui_batch(a, cfg):
                         if it["id"] in mancanti:
                             if _run_singolo(it) == 0:
                                 single_n += 1
+                                ok_items.append(it)
                             else:
                                 fail_n += 1
                 else:
@@ -2341,6 +2845,7 @@ def _esegui_batch(a, cfg):
                 for it in lotto:
                     if _run_singolo(it) == 0:
                         single_n += 1
+                        ok_items.append(it)
                     else:
                         fail_n += 1
             else:
@@ -2349,13 +2854,14 @@ def _esegui_batch(a, cfg):
     for it in singoli:
         if _run_singolo(it) == 0:
             single_n += 1
+            ok_items.append(it)
         else:
             fail_n += 1
 
     ok_tot = cache_n + batched_n + single_n
     print(t("regista.run_batch_summary", ok=ok_tot, total=len(items), cache=cache_n,
             batched=batched_n, single=single_n, failed=fail_n))
-    return 0 if fail_n == 0 else 1
+    return _verifica_campione_batch(a, cfg, items, ok_items, base_compito, cwd, ris_dir, batch_ident, fail_n)
 
 
 def cmd_esegui(a):
@@ -2426,6 +2932,10 @@ def _cmd_esegui_singolo(a, cfg):
         compito = sys.stdin.read()
     elif a.stdin and not sys.stdin.isatty():
         compito = compito + "\n\n" + incapsula_dati(sys.stdin.read(), "STDIN", lang=lang_op)
+    compito_base = getattr(a, "_compito_base", None)
+    if compito_base is None:
+        compito_base = compito
+        a._compito_base = compito_base
     for path in a.input or []:
         try:
             with open(espandi(path), encoding="utf-8", errors="replace") as fh:
@@ -2533,9 +3043,18 @@ def _cmd_esegui_singolo(a, cfg):
             durata = round(time.time() - t0, 1)
             if esito == "ok" and testo.lstrip().upper().startswith("NON_POSSO"):
                 esito, dett = "errore", t("regista.run_no_tools", text=testo.strip()[:150])
-            registra(cfg, {"id": ident, "fornitore": nome, "livello": etichetta, "modello": modello_reale,
-                           "esito": esito, "tipo": a.categoria or a.tipo or "predefinita",
-                           "durata_s": durata, "dettaglio": dett[:200], "compito": compito[:140], "uso": uso})
+            pulita = False
+            if esito == "ok" and _e_fornitore_qwen(cfg, nome) and _chiede_solo_testo(compito_base):
+                testo_p = pulisci_risposta_qwen(testo)
+                if testo_p != testo:
+                    testo = testo_p
+                    pulita = True
+            voce_reg = {"id": ident, "fornitore": nome, "livello": etichetta, "modello": modello_reale,
+                        "esito": esito, "tipo": a.categoria or a.tipo or "predefinita",
+                        "durata_s": durata, "dettaglio": dett[:200], "compito": compito[:140], "uso": uso}
+            if pulita:
+                voce_reg["pulita"] = True
+            registra(cfg, voce_reg)
             if f.get("quota", {}).get("metodo") == "budget":
                 stato = aggiorna_quote(cfg, soli=[nome])
             passaggi.append("%s/%s: %s in %ss%s" % (nome, etichetta, esito, durata, (" (" + dett[:80] + ")") if dett else ""))
@@ -2627,12 +3146,15 @@ def _quota_istantanea(stato, nome):
 def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risultato, escludi):
     """Instradamento a costo atteso (P1-P12): braccio scelto, ripieghi tecnici, controllo di qualita'
     (--verifica o --criteri), cascata al massimo di N salti, registro completo per l'apprendimento."""
-    import shlex
     X = _x()
     R = sys.modules[__name__]
     inputs_eff = getattr(a, "_input_gia_inclusi", None)
     if inputs_eff is None:
         inputs_eff = a.input or []
+    compito_originale = compito
+    compito_base = getattr(a, "_compito_base", None)
+    if compito_base is None:
+        compito_base = _testo_compito_puro(compito)
     try:
         op = _opzioni_instradamento(a, cfg, compito, inputs_eff)
     except ValueError as e:
@@ -2661,6 +3183,29 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2
+    piano, op, compito_qwen, nota_taglio, trim_temp_dir = _tenta_taglio_qwen(
+        a, cfg, X, R, stato, escludi, op, piano, compito_base, inputs_eff, cwd, lang_op
+    )
+    if compito_qwen is not None:
+        compito = compito_qwen
+    try:
+        return _esegui_instradato_corpo(
+            a, cfg, X, R, compito, compito_originale, compito_base, compito_qwen, nota_taglio,
+            inputs_eff, op, piano, stato, cat_dichiarata, criteri, cwd, dati, ident, log_path,
+            scrivi_risultato, escludi, lang_op, task_hdr,
+        )
+    finally:
+        if trim_temp_dir:
+            shutil.rmtree(trim_temp_dir, ignore_errors=True)
+
+
+def _esegui_instradato_corpo(
+    a, cfg, X, R, compito, compito_originale, compito_base, compito_qwen, nota_taglio,
+    inputs_eff, op, piano, stato, cat_dichiarata, criteri, cwd, dati, ident, log_path,
+    scrivi_risultato, escludi, lang_op, task_hdr,
+):
+    import shlex
+    I = cfg.get("instradamento") or {}
     for av in piano["avvisi"]:
         print(t("common.warning_prefix", msg=av), file=sys.stderr)
     if not piano["ordine"]:
@@ -2793,7 +3338,12 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             print(t("regista.run_rerouted_quota", prov=nome, label=etichetta, reason=perche), file=sys.stderr, flush=True)
             corrente = reinstrada_senza(nome)
             continue
-        prompt = _istruzioni_operaio(cfg, f, formato) + "\n\n" + task_hdr + "\n" + compito
+        compito_braccio = (
+            compito_qwen if (compito_qwen is not None and _e_fornitore_qwen(cfg, nome, c.get("pid")))
+            else compito_originale
+        )
+        extra_taglio = nota_taglio if (nota_taglio and _e_fornitore_qwen(cfg, nome, c.get("pid"))) else ""
+        prompt = _istruzioni_operaio(cfg, f, formato) + "\n\n" + task_hdr + "\n" + compito_braccio
         usa_cache = (
             tentativo == 0
             and not interrotto
@@ -2801,7 +3351,7 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             and not parziale
             and X.cache_ammessa(
                 cfg, a.categoria, piano["requisiti"]["strumenti"],
-                compito=compito, input_paths=inputs_eff, criteri=criteri or "",
+                compito=compito_braccio, input_paths=inputs_eff, criteri=criteri or "",
                 no_cache=bool(getattr(a, "no_cache", False)),
             )
         )
@@ -2827,7 +3377,7 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                     "forzato": piano["forzato"], "cache_hit": True, "cache_chiave": chiave_c,
                 })
                 print(t("regista.run_esito_ok", prov=nome, label=etichetta, id=ident, out=out,
-                        extra=t("regista.cache_hit_note")))
+                        extra=t("regista.cache_hit_note") + extra_taglio))
                 print(incapsula_dati(riassunto(hit["risposta"], a.righe), t("worker.summary_label")))
                 return 0
         file_mod = _file_modificati(cwd, inizio_delega) if (interrotto and not _senza_strumenti(f)) else []
@@ -2852,6 +3402,12 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
             durata = round(time.time() - t0, 1)
             if esito == "ok" and testo.lstrip().upper().startswith("NON_POSSO"):
                 esito, dett = "errore", t("regista.run_no_tools", text=testo.strip()[:150])
+            pulita = False
+            if esito == "ok" and _e_fornitore_qwen(cfg, nome, c.get("pid")) and _chiede_solo_testo(compito_base):
+                testo_p = pulisci_risposta_qwen(testo)
+                if testo_p != testo:
+                    testo = testo_p
+                    pulita = True
             qual, fonte_q, motivo_q = None, None, ""
             voto_qual, peso_qual, ctrl_banale, giudizio_camp = None, None, None, None
             if esito == "ok":
@@ -2940,21 +3496,24 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                 "secondo": secondo_snap,
                 "esclusi": _riassumi_esclusi(piano["esclusi"]),
             }
-            registra(cfg, {"id": ident, "fornitore": nome, "livello": etichetta, "esito": esito,
-                           "tipo": a.categoria or "predefinita", "categoria": a.categoria,
-                           "categoria_dichiarata": cat_dichiarata, "macro": piano["macro"],
-                           "difficolta": piano["difficolta"], "fonte_difficolta": piano["fonte_difficolta"],
-                           "rubrica": rub, "ruolo": piano["ruolo"], "braccio": c["chiave"], "modello": c["modello"],
-                           "effort": c["effort_nome"], "durata_s": durata, "dettaglio": dett[:200],
-                           "compito": compito[:140], "uso": uso, "esito_qualita": qual, "qualita_fonte": fonte_q,
-                           "motivo_qualita": (motivo_q or "")[:200], "voto_qualita": voto_qual,
-                           "peso_qualita": peso_qual, "controllo_banale": ctrl_banale,
-                           "giudizio_campione": giudizio_camp, "controllo": piano["controllo"],
-                           "quota_prima": quota_prima,
-                           "quota_dopo": _quota_istantanea(stato, nome) if esito == "ok" else None,
-                           "esplorazione": bool(c.get("_esplorazione")), "cascata": salti, "tentativo": tentativo,
-                           "forzato": piano["forzato"], "q_stimata": None if c["q"] is None else round(c["q"], 3),
-                           "costo_atteso": round(c["E"], 1), "lambda": c["lam"], "spiegazione": spieg_snap})
+            voce_reg = {"id": ident, "fornitore": nome, "livello": etichetta, "esito": esito,
+                        "tipo": a.categoria or "predefinita", "categoria": a.categoria,
+                        "categoria_dichiarata": cat_dichiarata, "macro": piano["macro"],
+                        "difficolta": piano["difficolta"], "fonte_difficolta": piano["fonte_difficolta"],
+                        "rubrica": rub, "ruolo": piano["ruolo"], "braccio": c["chiave"], "modello": c["modello"],
+                        "effort": c["effort_nome"], "durata_s": durata, "dettaglio": dett[:200],
+                        "compito": compito[:140], "uso": uso, "esito_qualita": qual, "qualita_fonte": fonte_q,
+                        "motivo_qualita": (motivo_q or "")[:200], "voto_qualita": voto_qual,
+                        "peso_qualita": peso_qual, "controllo_banale": ctrl_banale,
+                        "giudizio_campione": giudizio_camp, "controllo": piano["controllo"],
+                        "quota_prima": quota_prima,
+                        "quota_dopo": _quota_istantanea(stato, nome) if esito == "ok" else None,
+                        "esplorazione": bool(c.get("_esplorazione")), "cascata": salti, "tentativo": tentativo,
+                        "forzato": piano["forzato"], "q_stimata": None if c["q"] is None else round(c["q"], 3),
+                        "costo_atteso": round(c["E"], 1), "lambda": c["lam"], "spiegazione": spieg_snap}
+            if pulita:
+                voce_reg["pulita"] = True
+            registra(cfg, voce_reg)
             if f.get("quota", {}).get("metodo") == "budget":
                 stato = aggiorna_quote(cfg, soli=[nome])
             passaggi.append("%s/%s: %s in %ss%s%s" % (nome, etichetta, esito, durata,
@@ -3012,7 +3571,7 @@ def _esegui_instradato(a, cfg, compito, cwd, dati, ident, log_path, scrivi_risul
                         esito_qualita=qual, qualita_fonte=fonte_q, risposta=testo,
                     )
                 q_txt = t("regista.run_qual_done", qual=qual, src=fonte_q) if qual else t("regista.run_qual_pending", id=ident)
-                print(t("regista.run_esito_ok", prov=nome, label=etichetta, id=ident, out=out, extra=q_txt))
+                print(t("regista.run_esito_ok", prov=nome, label=etichetta, id=ident, out=out, extra=q_txt + extra_taglio))
                 if len(passaggi) > 1:
                     print(t("regista.run_steps", steps=" | ".join(passaggi)))
                 print(incapsula_dati(riassunto(testo, a.righe), t("worker.summary_label")))
@@ -4855,6 +5414,16 @@ def main(argv=None):
     e.add_argument("--stdin", action="store_true", help=t("regista.help_stdin"))
     e.add_argument("--no-cache", dest="no_cache", action="store_true", help=t("regista.help_no_cache"))
     e.add_argument("--batch", dest="batch", default=None, help=t("regista.help_batch"))
+    e.add_argument("--campione", "--sample", dest="campione", type=int, default=None,
+                   help="Verifica 1 elemento ogni N del lotto con il verificatore")
+    e.add_argument("--verificatore", "--verifier", dest="verificatore", default="gemini-hydrogen:medium",
+                   help="Verificatore MODELLO[:EFFORT] per --campione (default: gemini-hydrogen:medium)")
+    e.add_argument("--soglia-media", dest="soglia_media", type=float, default=3.0,
+                   help="Media minima dei voti (1-5) per superare --campione")
+    e.add_argument("--soglia-scarse", dest="soglia_scarse", type=float, default=0.25,
+                   help="Quota massima di voti <= 2 per superare --campione")
+    e.add_argument("--rifai-se-fallisce", dest="rifai_se_fallisce", action="store_true",
+                   help="Se --campione fallisce, riesegue tutto il lotto col verificatore")
     _argomenti_instradamento(e)
     e.add_argument("--dry-run", "--secco", dest="secco", action="store_true", help=t("regista.help_dry_run"))
     ins = sp.add_parser("route", aliases=["instrada"], help=t("regista.help_cmd_route"))

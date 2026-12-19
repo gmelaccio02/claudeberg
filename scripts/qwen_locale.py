@@ -677,6 +677,7 @@ def chiedi(c, L, testo, livello, sistema, uso_out=None):
     lv = livelli.get(livello) or livelli.get("basso") or DEFAULT_LIVELLI["basso"]
     msgs = []
     base = t("worker.local_system_base", _lang=I18N.lingua_operai(c))
+    base += "\n" + t("worker.local_language_rule", _lang=I18N.lingua_operai(c))
     msgs.append({"role": "system", "content": base + ("\n\n" + sistema if sistema else "")})
     msgs.append({"role": "user", "content": testo})
     contesto = int(L.get("contesto", 20480))
