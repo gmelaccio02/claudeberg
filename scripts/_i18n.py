@@ -269,6 +269,10 @@ MESSAGGI: dict[str, dict[str, str]] = {
             "cose, rispondi soltanto: NON_POSSO: <motivo in una riga>."
         ),
     },
+    "worker.local_language_rule": {
+        "en": "Reply in the same language as the task instructions (e.g., English task -> English answer), unless the task asks for a specific language.",
+        "it": "Rispondi nella stessa lingua delle istruzioni del compito (es. compito in inglese -> risposta in inglese), salvo che il compito chieda una lingua precisa.",
+    },
     # ---------------------------------------------------------------- valida()
     "valida.root_object": {
         "en": "configuration must be a JSON object",
