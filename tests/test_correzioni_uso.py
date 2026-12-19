@@ -143,14 +143,15 @@ def test_a1_precontrollo_rotto_senza_delegare(tmp_path):
     cfg_path = write_config(tmp_path / "config.json", cfg)
     env = {"HOME": str(fake_home), "REGISTA_CONFIG": str(cfg_path), "REGISTA_LANG": "it"}
 
-    # (a) virgolette sbilanciate -> errore di sintassi shell
-    res_syn = _run_regista([
-        "run", "fix test", "--category", "codice", "--rubric", "0,0,0",
-        "--cwd", str(work_dir), "--verify", "echo 'virgolette non chiuse", "--name", "pre-syn",
-    ], env_overrides=env)
-    assert res_syn.returncode == 5, res_syn.stdout + res_syn.stderr
-    assert "controllo-rotto" in res_syn.stdout
-    assert not calls_log.exists(), "Nessun operaio deve essere avviato se --verifica e' rotto"
+    # (a) virgolette sbilanciate -> errore di sintassi shell (solo POSIX: cmd.exe accetta l'apice singolo)
+    if os.name != "nt":
+        res_syn = _run_regista([
+            "run", "fix test", "--category", "codice", "--rubric", "0,0,0",
+            "--cwd", str(work_dir), "--verify", "echo 'virgolette non chiuse", "--name", "pre-syn",
+        ], env_overrides=env)
+        assert res_syn.returncode == 5, res_syn.stdout + res_syn.stderr
+        assert "controllo-rotto" in res_syn.stdout
+        assert not calls_log.exists(), "Nessun operaio deve essere avviato se --verifica e' rotto"
 
     # (b) comando inesistente -> exit 127
     res_127 = _run_regista([

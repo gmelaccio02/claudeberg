@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -18,6 +19,15 @@ def main():
     prompt = args.prompt
     if prompt == "-" or os.environ.get("FAKE_AGENT_STDIN") == "1":
         prompt = sys.stdin.read()
+    # On Windows long prompts are passed as a pointer to a temp file: log the real text
+    m_file = re.match(
+        r"(?:Leggi ed esegui integralmente le istruzioni contenute nel file|"
+        r"Read and execute in full the instructions contained in the file): (.+)$",
+        prompt.strip(),
+    )
+    if m_file and os.path.isfile(m_file.group(1)):
+        with open(m_file.group(1), encoding="utf-8") as fh:
+            prompt = fh.read()
 
     mode = args.mode or os.environ.get("FAKE_AGENT_MODE", "ok")
     log_file = os.environ.get("FAKE_AGENT_LOG")
