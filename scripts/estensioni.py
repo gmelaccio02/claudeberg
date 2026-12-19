@@ -92,7 +92,8 @@ def _carica_preferenze(R, cfg, baseline_chiave):
     pref_cfg = I.get("preferenze") if isinstance(I.get("preferenze"), dict) else {}
     if pref_cfg.get("attivo") is False:
         return {}
-    fname = pref_cfg.get("file") or "preferenze.jsonl"
+    # solo un nome di file dentro la cartella dati (niente percorsi o "..")
+    fname = os.path.basename(str(pref_cfg.get("file") or "")) or "preferenze.jsonl"
     path = os.path.join(R.cartella_dati(cfg), fname)
     if not os.path.exists(path):
         return {}
@@ -2181,7 +2182,11 @@ def pianifica(R, cfg, stato, categoria=None, difficolta=None, rubrica=None, ruol
         if categoria:
             avvisi.append(t("estensioni.plan_missing_rubric_warn"))
     REQ = I.get("requisiti") or {}
-    ha_pattern_strumenti = bool(REQ.get("pattern_strumenti_compito") and re.search(REQ["pattern_strumenti_compito"], compito or "", re.I))
+    try:  # il pattern viene dal config dell'utente: un'espressione non valida non deve fermare il piano
+        ha_pattern_strumenti = bool(REQ.get("pattern_strumenti_compito")
+                                    and re.search(REQ["pattern_strumenti_compito"], compito or "", re.I))
+    except re.error:
+        ha_pattern_strumenti = False
     solo_verifica_testo = (controllo == "script" and macro == "testi" and not ha_pattern_strumenti and bool(con_input))
     req = {"strumenti": categoria in (REQ.get("categorie_con_strumenti") or [])
            or (controllo == "script" and not solo_verifica_testo)
@@ -2372,7 +2377,10 @@ def formato_risposta(cfg, categoria):
 
 # ---------------------------------------------------------------- controlli di qualita' (P6, P7, P11)
 _RE_VERIFICA_ROTTA = re.compile(
-    r"syntax error|unexpected EOF|command not found|No such file or directory: .*(?:sh|bash)",
+    r"syntax error|unexpected EOF|command not found|No such file or directory: .*(?:sh|bash)"
+    # Windows cmd.exe (English / Italian)
+    r"|is not recognized as an internal or external command"
+    r"|non .{1,3} riconosciuto come comando interno o esterno",
     re.I,
 )
 _RE_TMP_PATH = re.compile(
@@ -2419,7 +2427,7 @@ def precontrollo_verifica(comando, cwd, timeout):
     stderr = r.stderr or ""
     uscita = ((r.stdout or "") + stderr).strip()
     dett = "exit %d%s" % (r.returncode, (": " + uscita[-300:]) if uscita else "")
-    if r.returncode in (126, 127) or _RE_VERIFICA_ROTTA.search(stderr):
+    if r.returncode in (126, 127, 9009) or _RE_VERIFICA_ROTTA.search(stderr):
         return "rotto", dett
     if r.returncode == 0:
         return "ok", dett
