@@ -9,6 +9,7 @@ API (tutte le /api/* richiedono l'header X-Regista-Token con il token di session
   POST /api/verifica/<nome> prova rapida di un fornitore ("Rispondi solo PRONTO")
   GET  /api/inventario      {configurato, percorso, aggiornato, testo} dal file in config.pannello.inventario
   POST /api/inventario/versioni  esegue lo script in config.pannello.script_versioni (senza shell)
+  GET  /api/live                stato in diretta degli agenti (operai in corso + pannello.script_diretta)
   GET  /api/bilancio?giorni=N    bilancio deleghe e risparmio token (ultimi N giorni, default 7)
   GET  /api/piani                elenco piani con avanzamento
   GET  /api/locale               stato live modello locale {acceso, modello, ram_libera, render}
@@ -441,6 +442,64 @@ def _stato_locale(cfg, demo=False, demo_acceso=True):
     }
 
 
+STATI_LIVE = ("lavora", "attivo", "fermo", "errore")
+
+
+def _voce_live(v):
+    """Solo testo breve e campi noti: lo script e' esterno."""
+    if not isinstance(v, dict):
+        return None
+    righe = v.get("righe") if isinstance(v.get("righe"), list) else []
+    return {
+        "nome": str(v.get("nome") or "?")[:80],
+        "stato": v.get("stato") if v.get("stato") in STATI_LIVE else "fermo",
+        "adesso": str(v.get("adesso") or "")[:300],
+        "nota": str(v.get("nota") or "")[:200],
+        "righe": [str(x)[:240] for x in righe[-8:]],
+    }
+
+
+def _operai_live(cfg):
+    voci = []
+    d = X._dir_in_corso(R, cfg)
+    for fn in sorted(os.listdir(d)):
+        v = R.leggi_json(os.path.join(d, fn), None) if fn.endswith(".json") else None
+        if not isinstance(v, dict) or not isinstance(v.get("pid"), int) or not P.pid_vivo(v["pid"]):
+            continue
+        voci.append({"nome": str(v.get("braccio") or v.get("fornitore") or "?"), "stato": "lavora",
+                     "adesso": str(v.get("id") or ""), "nota": "", "inizio": v.get("inizio"), "righe": []})
+    return voci
+
+
+def _demo_live():
+    return [{"titolo": "Demo", "voci": [
+        {"nome": "Writer", "stato": "lavora", "adesso": "Drafting the release notes", "nota": "", "righe": ["Read: CHANGELOG.md", "Bash: git log --oneline"]},
+        {"nome": "Publisher", "stato": "attivo", "adesso": "Next post in 2 h 10 min", "nota": "3 scheduled", "righe": []},
+        {"nome": "Researcher", "stato": "fermo", "adesso": "", "nota": "last job yesterday", "righe": []}]}]
+
+
+def _stato_live(cfg, demo=False):
+    """Operai del regista piu' i gruppi dello script opzionale pannello.script_diretta (stampa JSON con --json)."""
+    fuori = {"configurato": demo, "operai": [] if demo else _operai_live(cfg), "gruppi": _demo_live() if demo else [], "errore": "", "ora": time.strftime("%H:%M:%S")}
+    script = None if demo else _percorso_config_opzionale(_config_pannello(cfg).get("script_diretta"))
+    if not script:
+        return fuori
+    fuori["configurato"] = True
+    try:
+        res = subprocess.run([script, "--json"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
+        if res.returncode != 0:
+            raise ValueError((res.stderr or "").strip()[-200:] or "exit %d" % res.returncode)
+        dati = json.loads(res.stdout)
+        gruppi = dati.get("gruppi") if isinstance(dati, dict) else None
+        for g in gruppi if isinstance(gruppi, list) else []:
+            if isinstance(g, dict):
+                voci = [_voce_live(v) for v in (g.get("voci") if isinstance(g.get("voci"), list) else [])]
+                fuori["gruppi"].append({"titolo": str(g.get("titolo") or "")[:80], "voci": [v for v in voci if v]})
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        fuori["errore"] = str(e)[:300]
+    return fuori
+
+
 def _crea_backup_file(target_cfg, bdir):
     os.makedirs(bdir, mode=0o700, exist_ok=True)
     _chmod_sicuro(bdir, 0o700)
@@ -659,6 +718,8 @@ class Gestore(BaseHTTPRequestHandler):
                 "aggiornato": agg,
                 "testo": testo,
             })
+        elif path == "/api/live":
+            self._json(200, _stato_live(self._carica_cfg(), demo=self._is_demo()))
         elif path == "/api/bilancio":
             qs = parse_qs(parsed.query)
             try:

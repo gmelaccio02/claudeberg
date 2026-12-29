@@ -121,7 +121,7 @@ At startup, `scripts/regista.py` sets `os.umask(0o077)`. All runtime files live 
 - **Resource limits and read-only `GET`**:
   - Request body capped at `2 MiB` (`413`), socket timeout `30s`, and a `BoundedSemaphore(2)` caps concurrent expensive `POST` operations (`/api/quote`, `/api/verifica/<name>`, `/api/inventario/versioni`).
   - `GET /api/stato` and `GET /api/instrada` read cached `quote.json` only and never spawn external CLIs.
-  - Optional panel features (`pannello.inventario` and `pannello.script_versioni`) default to `null` (disabled) in `config.example.json`.
+  - Optional panel features (`pannello.inventario`, `pannello.script_versioni` and `pannello.script_diretta`) default to `null` (disabled) in `config.example.json`. `GET /api/live` runs `script_diretta`, only if configured, without a shell and with a 15 s timeout.
 
 ---
 

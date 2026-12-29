@@ -1668,6 +1668,23 @@
       display: none;
     }
   }
+
+  .live-gruppo { margin: 0 0 22px; }
+  .live-gruppo h3 { margin: 0 0 10px; font-size: 15px; }
+  .live-griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; align-items: start; }
+  .live-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
+  .live-card header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .live-card h4 { margin: 0; font-size: 15px; }
+  .live-stato { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; white-space: nowrap; background: var(--surface-subtle); color: var(--text-muted); }
+  .live-lavora { border-color: var(--ok-border); }
+  .live-lavora .live-stato { background: var(--ok-bg); color: var(--ok); }
+  .live-attivo .live-stato { background: var(--accent-soft); color: var(--accent); }
+  .live-errore .live-stato, .live-avviso { background: var(--err-bg); color: var(--err); }
+  .live-avviso { padding: 10px 14px; border-radius: var(--radius-sm); }
+  .live-adesso { margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+  .live-nota { margin: 6px 0 0; font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+  .live-righe { list-style: none; margin: 10px 0 0; padding: 9px 0 0; border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: 12px; line-height: 1.55; color: var(--text-muted); }
+  .live-righe li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -1690,6 +1707,7 @@
     </div>
     <nav class="tabs" role="tablist" data-i18n-aria="nav_aria">
       <button type="button" class="tab-btn" role="tab" id="tab-panoramica" aria-controls="panel-panoramica" aria-selected="true" data-tab="panoramica" data-i18n="tab_panoramica"></button>
+      <button type="button" class="tab-btn" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="false" data-tab="live" data-i18n="tab_live"></button>
       <button type="button" class="tab-btn" role="tab" id="tab-operai" aria-controls="panel-operai" aria-selected="false" data-tab="operai" data-i18n="tab_operai"></button>
       <button type="button" class="tab-btn" role="tab" id="tab-modelli" aria-controls="panel-modelli" aria-selected="false" data-tab="modelli" data-i18n="tab_modelli"></button>
       <button type="button" class="tab-btn" role="tab" id="tab-instradamento" aria-controls="panel-instradamento" aria-selected="false" data-tab="instradamento" data-i18n="tab_instradamento"></button>
@@ -1710,6 +1728,8 @@
   <section id="panel-panoramica" class="tab-panel" role="tabpanel" aria-labelledby="tab-panoramica">
     <div class="empty-state" data-i18n="loading_director_state"></div>
   </section>
+
+  <section id="panel-live" class="tab-panel" role="tabpanel" aria-labelledby="tab-live" hidden></section>
 
   <section id="panel-operai" class="tab-panel" role="tabpanel" aria-labelledby="tab-operai" hidden></section>
 
@@ -1924,6 +1944,19 @@
       tab_instradamento: "Routing",
       tab_regista: "Director & rules",
       tab_registro: "Delegation log",
+      tab_live: "Live agents",
+      intro_live: "What every agent is doing right now. Updates every 4 seconds while this tab is open.",
+      help_tab_live: "Shows the workers started by the director and, if configured, the groups printed as JSON by a local script.",
+      live_loading: "Reading the agents…",
+      live_workers: "Director's workers",
+      live_no_workers: "No worker running right now.",
+      live_not_configured: "To show your own agents, set pannello.script_diretta in config.json.",
+      live_updated: "Updated at {ora}",
+      live_err: "Live data not available: {msg}",
+      live_st_lavora: "Working",
+      live_st_attivo: "On, waiting",
+      live_st_fermo: "Idle",
+      live_st_errore: "Needs attention",
       tab_inventario: "Inventory",
       tab_avanzato: "Advanced",
 
@@ -2644,6 +2677,19 @@
       tab_instradamento: "Instradamento",
       tab_regista: "Regista e regole",
       tab_registro: "Registro deleghe",
+      tab_live: "Agenti live",
+      intro_live: "Che cosa sta facendo adesso ogni agente. Si aggiorna ogni 4 secondi finché questa scheda è aperta.",
+      help_tab_live: "Mostra gli operai avviati dal regista e, se configurato, i gruppi stampati in JSON da uno script locale.",
+      live_loading: "Leggo gli agenti…",
+      live_workers: "Operai del regista",
+      live_no_workers: "Nessun operaio al lavoro adesso.",
+      live_not_configured: "Per vedere i tuoi agenti imposta pannello.script_diretta in config.json.",
+      live_updated: "Aggiornato alle {ora}",
+      live_err: "Dati in diretta non disponibili: {msg}",
+      live_st_lavora: "Al lavoro",
+      live_st_attivo: "Attivo, in attesa",
+      live_st_fermo: "A riposo",
+      live_st_errore: "Da controllare",
       tab_inventario: "Inventario",
       tab_avanzato: "Avanzato",
 
@@ -3448,6 +3494,7 @@
       renderInstradamento();
       renderAvanzato();
     }
+    renderLive();
     if (inventarioData || inventarioError || inventarioLoading) {
       renderInventario();
     }
@@ -8111,6 +8158,66 @@
       });
   }
 
+  // ------------------------------------------------------------------ Agenti live
+  var liveData = null;
+  var liveError = "";
+  var liveLoading = false;
+
+  function loadLive() {
+    if (liveLoading) return;
+    liveLoading = true;
+    fetchJson("/api/live")
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.data && r.data.errore ? r.data.errore : t("err_http", { status: r.status }));
+        liveData = r.data || {};
+        liveError = liveData.errore || "";
+      })
+      .catch(function (err) { liveError = err.message || String(err); })
+      .finally(function () {
+        liveLoading = false;
+        if (activeTab === "live") renderLive();
+      });
+  }
+
+  function liveCard(v) {
+    var stato = ["lavora", "attivo", "fermo", "errore"].indexOf(v.stato) >= 0 ? v.stato : "fermo";
+    var righe = (v.righe || []).map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("");
+    return "<article class=\"live-card live-" + stato + "\">" +
+      "<header><h4>" + esc(v.nome) + "</h4><span class=\"live-stato\">" + esc({ lavora: t("live_st_lavora"), attivo: t("live_st_attivo"), fermo: t("live_st_fermo"), errore: t("live_st_errore") }[stato]) + "</span></header>" +
+      (v.adesso ? "<p class=\"live-adesso\">" + esc(v.adesso) + "</p>" : "") +
+      (v.nota ? "<p class=\"live-nota\">" + esc(v.nota) + "</p>" : "") +
+      (righe ? "<ul class=\"live-righe\">" + righe + "</ul>" : "") +
+    "</article>";
+  }
+
+  function liveGruppo(titolo, voci, vuoto) {
+    return "<section class=\"live-gruppo\"><h3>" + esc(titolo) + "</h3>" +
+      (voci.length ? "<div class=\"live-griglia\">" + voci.map(liveCard).join("") + "</div>" : "<p class=\"live-nota\">" + esc(vuoto) + "</p>") +
+    "</section>";
+  }
+
+  function renderLive() {
+    var root = document.getElementById("panel-live");
+    if (!root) return;
+    var html = tabIntroHtml("tab_live", "intro_live", "help_tab_live", "pannello.script_diretta");
+    if (liveError) html += "<p class=\"live-avviso\">" + esc(t("live_err", { msg: liveError })) + "</p>";
+    if (!liveData) {
+      if (!liveError) html += "<div class=\"empty-state\">" + esc(t("live_loading")) + "</div>";
+      root.innerHTML = html;
+      return;
+    }
+    (liveData.gruppi || []).forEach(function (g) { html += liveGruppo(g.titolo, g.voci || [], t("live_st_fermo")); });
+    html += liveGruppo(t("live_workers"), liveData.operai || [], t("live_no_workers"));
+    if (!liveData.configurato) html += "<p class=\"live-nota\">" + esc(t("live_not_configured")) + "</p>";
+    html += "<p class=\"live-nota\">" + esc(t("live_updated", { ora: liveData.ora || "" })) + "</p>";
+    root.innerHTML = html;
+  }
+
+  setInterval(function () {
+    var pop = document.getElementById("help-popover");
+    if (activeTab === "live" && !document.hidden && !(pop && !pop.hidden)) loadLive();
+  }, 4000);
+
   function renderInventario() {
     var root = document.getElementById("panel-inventario");
     if (!root) return;
@@ -8436,6 +8543,9 @@
       loadPing();
     } else if (tabName === "instradamento") {
       if (draftConfig) renderInstradamento();
+    } else if (tabName === "live") {
+      renderLive();
+      loadLive();
     } else if (tabName === "operai") {
       if (!localeStatus && !localeLoading) loadLocaleStatus();
     } else if (tabName === "registro" && serverState) {

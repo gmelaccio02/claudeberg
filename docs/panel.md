@@ -145,6 +145,20 @@ Read-only view of the **last 100 entries** from `<cartella_dati>/registro.jsonl`
 
 ---
 
+### Live agents (`#tab-live`)
+
+![Live agents tab](img/panel-live.png)
+
+Shows what every agent is doing right now and refreshes every 4 seconds while the tab is open. The director's own workers always appear. To add your agents, point `pannello.script_diretta` at a local executable: the panel runs it with `--json` (no shell, 15 s timeout) and expects:
+
+```json
+{"gruppi": [{"titolo": "Publishing", "voci": [
+  {"nome": "Blog", "stato": "lavora", "adesso": "Uploading the post", "nota": "3 scheduled", "righe": ["last step", "current step"]}
+]}]}
+```
+
+`stato` is one of `lavora` (working), `attivo` (on, waiting), `fermo` (idle), `errore` (needs attention).
+
 ### Inventory (`#tab-inventario`)
 
 ![Inventory tab](img/panel-inventory.png)
